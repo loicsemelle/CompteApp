@@ -3,15 +3,42 @@ import re
 import json
 import hashlib
 import subprocess
+import threading
 import traceback
 from datetime import datetime
 from decimal import Decimal
 
-from woob.core import Woob
-from woob.capabilities.bank import CapBank
-from woob.exceptions import ActionNeeded, BrowserIncorrectPassword
-
+from app.config import get_settings
 from app.db import get_backends, get_setting, set_setting, add_log, save_account, save_transactions, get_db_connection
+
+sync_lock = threading.Lock()
+update_lock = threading.Lock()
+
+
+def is_sync_in_progress() -> bool:
+    return sync_lock.locked()
+
+
+def is_update_in_progress() -> bool:
+    return update_lock.locked()
+
+
+def run_sync_locked() -> bool:
+    if not sync_lock.acquire(blocking=False):
+        return False
+    try:
+        return run_sync()
+    finally:
+        sync_lock.release()
+
+
+def update_woob_modules_locked() -> bool:
+    if not update_lock.acquire(blocking=False):
+        return False
+    try:
+        return update_woob_modules()
+    finally:
+        update_lock.release()
 
 def clean_label(s):
     return "".join(c for c in s.lower() if c.isalnum())
@@ -27,12 +54,13 @@ def update_woob_modules():
     try:
         add_log("INFO", "Début de la mise à jour des modules Woob...")
         result = subprocess.run(
-            "yes | woob update",
-            shell=True,
+            ["woob", "update"],
+            input="y\n" * 20,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
-            check=True
+            check=True,
+            timeout=300
         )
         add_log("SUCCESS", "Modules Woob mis à jour avec succès !", result.stdout)
         return True
@@ -47,11 +75,15 @@ def update_woob_modules():
 
 def run_sync():
     """Main synchronization logic storing directly into SQLite."""
+    from woob.core import Woob
+    from woob.capabilities.bank import CapBank
+    from woob.exceptions import ActionNeeded, BrowserIncorrectPassword
+
     sync_id = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     add_log("IN_PROGRESS", f"Démarrage de la synchronisation ({sync_id})")
     
     # 1. Retrieve active bank backends from Database
-    db_backends = get_backends()
+    db_backends = get_backends(include_secrets=True)
     active_backends = [b for b in db_backends if b["active"]]
     
     if not active_backends:
@@ -61,8 +93,9 @@ def run_sync():
         return True
 
     # 2. Initialize Woob
-    workdir = os.environ.get("WOOB_WORKDIR", "/data/woob")
-    datadir = os.environ.get("WOOB_DATADIR", "/data/woob")
+    settings = get_settings()
+    workdir = settings.woob_workdir
+    datadir = settings.woob_datadir
     
     # Auto-fix backends config permissions to prevent security check failures
     backends_path = os.path.join(workdir, "backends")
@@ -185,6 +218,21 @@ def run_sync():
                     existing_txs.append(d)
                 existing_ids = {row["id"]: row["coming"] for row in existing_txs}
                 conn.close()
+
+                # Pre-index split totals and parent transactions by date for O(1) lookup
+                split_totals_by_parent = {}
+                for et in existing_txs:
+                    if "_split_" in et["id"]:
+                        parent_id = et["id"].split("_split_", 1)[0]
+                        split_totals_by_parent[parent_id] = split_totals_by_parent.get(parent_id, 0.0) + et["amount"]
+
+                parents_by_date = {}
+                for et in existing_txs:
+                    if "_split_" not in et["id"]:
+                        total_amt = et["amount"] + split_totals_by_parent.get(et["id"], 0.0)
+                        parents_by_date.setdefault(et["date"], []).append(
+                            (total_amt, et["label"], et["coming"])
+                        )
                 
                 incoming_sig_counts = {}
                 seen_pending_ids = set()
@@ -231,29 +279,16 @@ def run_sync():
                             if db_coming == 0 or (db_coming == 1 and coming_val == 1):
                                 is_duplicate = True
                         
-                        if not is_duplicate:
-                            # Check split duplicates (split parts are always cleared, so they always count as duplicates)
-                            if any(x.startswith(f"{tr_id}_split_") for x in existing_ids):
-                                is_duplicate = True
+                        if not is_duplicate and tr_id in split_totals_by_parent:
+                            is_duplicate = True
                         
                         # Fallback: check if a transaction with same date, amount (reconstructed if split), and similar label exists
                         if not is_duplicate:
-                            for et in existing_txs:
-                                # We only check non-split parent transactions for base matching
-                                if "_split_" in et["id"]:
-                                    continue
-                                
-                                # Reconstruct original amount if it was split in DB
-                                split_parts = [x for x in existing_txs if x["id"].startswith(f"{et['id']}_split_")]
-                                total_amount = et["amount"] + sum(x["amount"] for x in split_parts)
-                                
-                                if et["date"] == tr_date and abs(total_amount - amount_val) < 0.0001:
-                                    if labels_are_similar(tr.label or "", et["label"]):
-                                        # If the matching transaction in DB is cleared, it's a duplicate.
-                                        # If pending in DB and pending incoming, it's also a duplicate.
-                                        if et["coming"] == 0 or (et["coming"] == 1 and coming_val == 1):
-                                            is_duplicate = True
-                                            break
+                            for total_amount, et_label, et_coming in parents_by_date.get(tr_date, ()):
+                                if abs(total_amount - amount_val) < 0.0001 and labels_are_similar(tr.label or "", et_label):
+                                    if et_coming == 0 or (et_coming == 1 and coming_val == 1):
+                                        is_duplicate = True
+                                        break
                         
                         # Stop fetching history if we hit transactions already in database
                         if is_duplicate:

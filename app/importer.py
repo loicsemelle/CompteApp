@@ -130,11 +130,15 @@ def parse_csv(file_content_bytes):
     date_col = -1
     label_col = -1
     amount_col = -1
+    debit_col = -1
+    credit_col = -1
     
     # Key word maps
     date_keywords = ('date', 'opération', 'operation', 'valeur')
     label_keywords = ('libellé', 'libelle', 'label', 'texte', 'description', 'motif')
     amount_keywords = ('montant', 'valeur', 'amount', 'somme', 'débit', 'crédit', 'debit', 'credit')
+    debit_keywords = ('débit', 'debit')
+    credit_keywords = ('crédit', 'credit')
     
     for idx, row in enumerate(rows[:10]):
         row_lower = [cell.strip().lower() for cell in row]
@@ -155,7 +159,11 @@ def parse_csv(file_content_bytes):
                 date_col = col_idx
             elif label_col == -1 and any(kw in cell for kw in label_keywords):
                 label_col = col_idx
-            elif amount_col == -1 and any(kw in cell for kw in amount_keywords) and 'date' not in cell:
+            elif debit_col == -1 and any(kw in cell for kw in debit_keywords) and 'date' not in cell:
+                debit_col = col_idx
+            elif credit_col == -1 and any(kw in cell for kw in credit_keywords) and 'date' not in cell:
+                credit_col = col_idx
+            elif amount_col == -1 and any(kw in cell for kw in ('montant', 'amount', 'somme', 'valeur')) and 'date' not in cell:
                 amount_col = col_idx
         
         # Fallback if specific phrase match was not found
@@ -164,7 +172,7 @@ def parse_csv(file_content_bytes):
                 if any(kw in cell for kw in date_keywords):
                     date_col = col_idx
                     break
-        if amount_col == -1:
+        if amount_col == -1 and debit_col == -1 and credit_col == -1:
             for col_idx, cell in enumerate(header_row):
                 if any(kw in cell for kw in amount_keywords) and 'date' not in cell:
                     amount_col = col_idx
@@ -200,17 +208,25 @@ def parse_csv(file_content_bytes):
                 break
                 
     # If we couldn't even guess columns, abort
-    if date_col == -1 or amount_col == -1 or label_col == -1:
+    has_amount_source = (amount_col != -1) or (debit_col != -1 and credit_col != -1)
+    if date_col == -1 or not has_amount_source or label_col == -1:
         raise ValueError("Impossible de détecter automatiquement les colonnes (date, libellé, montant) du fichier CSV.")
         
     transactions = []
+    required_indices = [i for i in (date_col, label_col, amount_col, debit_col, credit_col) if i != -1]
+    min_cols = max(required_indices)
     for r in data_rows:
-        if len(r) <= max(date_col, label_col, amount_col):
+        if len(r) <= min_cols:
             continue
         try:
             tr_date = guess_date_format(r[date_col])
             label = r[label_col].strip()
-            amount = parse_french_float(r[amount_col])
+            if amount_col != -1:
+                amount = parse_french_float(r[amount_col])
+            else:
+                debit_val = abs(parse_french_float(r[debit_col])) if r[debit_col].strip() else 0.0
+                credit_val = abs(parse_french_float(r[credit_col])) if r[credit_col].strip() else 0.0
+                amount = round(credit_val - debit_val, 2)
             
             # Skip rows with no amount or label
             if not label or amount == 0.0:

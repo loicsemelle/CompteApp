@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   web:
     build: .
@@ -15,3 +13,4 @@ services:
       - WOOB_DATADIR=/data/woob
       - HOST=0.0.0.0
       - PORT=8452
+      - APP_SECRET_KEY=${APP_SECRET_KEY:-}

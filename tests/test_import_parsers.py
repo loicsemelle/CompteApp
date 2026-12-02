@@ -44,6 +44,18 @@ class TestImportParsers(unittest.TestCase):
         self.assertEqual(txs[0]['label'], "E.Leclerc WEB")
         self.assertEqual(txs[0]['amount'], -71.89)
 
+    def test_parse_csv_separate_debit_credit_columns(self):
+        csv_data = (
+            "Date;Libellé;Débit;Crédit\n"
+            "17/07/2026;Supermarché;45,50;\n"
+            "18/07/2026;Salaire;;2500,00\n"
+        ).encode('utf-8')
+
+        txs = parse_csv(csv_data)
+        self.assertEqual(len(txs), 2)
+        self.assertEqual(txs[0]['amount'], -45.50)
+        self.assertEqual(txs[1]['amount'], 2500.00)
+
     def test_parse_ofx(self):
         ofx_data = (
             "OFXHEADER:100\n"

@@ -2,7 +2,7 @@ import logging
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 from app.db import get_setting
-from app.sync import run_sync
+from app.sync import run_sync_locked, is_sync_in_progress
 
 # Set up logging for scheduler
 logging.getLogger('apscheduler').setLevel(logging.WARNING)
@@ -13,9 +13,12 @@ JOB_ID = "bank_sync_job"
 
 def sync_job_wrapper():
     """Wrapper function to handle scheduled sync execution."""
+    if is_sync_in_progress():
+        logger.info("Scheduled sync skipped: another synchronization is already running.")
+        return
     logger.info("Executing scheduled synchronization job...")
     try:
-        run_sync()
+        run_sync_locked()
     except Exception as e:
         logger.error(f"Error during scheduled synchronization: {e}")
 
