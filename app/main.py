@@ -1,15 +1,18 @@
 from contextlib import asynccontextmanager
 import os
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.auth import SESSION_COOKIE_NAME, is_auth_enabled, verify_session_token
 from app.config import get_settings
 from app.db import add_log, init_db
 from app.routers import (
     accounts,
+    auth,
     backends,
+    backup,
     budgets,
     loans,
     logs,
@@ -36,7 +39,30 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="CompteApp - Gestion de Finances Personnelles", lifespan=lifespan)
 
+PUBLIC_AUTH_PATHS = {"/api/auth/status", "/api/auth/login", "/api/auth/logout"}
+
+
+@app.middleware("http")
+async def security_and_auth_middleware(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/") and path not in PUBLIC_AUTH_PATHS and is_auth_enabled():
+        token = request.cookies.get(SESSION_COOKIE_NAME)
+        if not verify_session_token(token):
+            response = JSONResponse(status_code=401, content={"detail": "Authentification requise."})
+            response.headers["X-Content-Type-Options"] = "nosniff"
+            response.headers["X-Frame-Options"] = "DENY"
+            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+            return response
+
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
+
+
 # Register API routers
+app.include_router(auth.router)
 app.include_router(sync.router)
 app.include_router(backends.router)
 app.include_router(settings.router)
@@ -47,6 +73,7 @@ app.include_router(savings.router)
 app.include_router(loans.router)
 app.include_router(stats.router)
 app.include_router(pfm.router)
+app.include_router(backup.router)
 app.include_router(logs.router)
 
 # Serve Frontend static files (prefer built React frontend/dist, fallback to legacy app/static)

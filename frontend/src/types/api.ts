@@ -158,6 +158,12 @@ export interface StatsResponse {
   available_years: number[];
 }
 
+export interface AuthStatus {
+  auth_enabled: boolean;
+  authenticated: boolean;
+  totp_enabled: boolean;
+}
+
 export interface SyncStatus {
   is_sync_running: boolean;
   is_update_running: boolean;

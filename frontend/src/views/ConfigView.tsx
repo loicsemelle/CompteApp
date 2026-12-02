@@ -1,5 +1,5 @@
 import * as React from "react";
-import { CloudDownload, Pencil, Plus, Trash2 } from "lucide-react";
+import { CloudDownload, Database, Download, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import type { Backend } from "@/types/api";
@@ -37,7 +37,7 @@ export function ConfigView() {
         items={[
           { id: "backends", label: "Connexions Woob" },
           { id: "accounts", label: "Comptes" },
-          { id: "scheduler", label: "Planification & Woob" },
+          { id: "scheduler", label: "Système & Sauvegarde" },
           { id: "logs", label: "Journaux" },
         ]}
       />
@@ -459,12 +459,14 @@ function ManualAccountDialog({ open, onClose }: { open: boolean; onClose: () => 
 }
 
 function SchedulerTab() {
+  const queryClient = useQueryClient();
   const { data: settings } = useQuery({
     queryKey: ["settings"],
     queryFn: api.getSettings,
   });
 
   const [hours, setHours] = React.useState("24");
+  const [backupFile, setBackupFile] = React.useState<File | null>(null);
   React.useEffect(() => {
     if (settings) setHours(String(settings.sync_interval_hours));
   }, [settings]);
@@ -478,6 +480,19 @@ function SchedulerTab() {
   const woobMutation = useMutation({
     mutationFn: api.triggerWoobUpdate,
     onSuccess: (res) => toast.success(res.message || "Mise à jour Woob lancée"),
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: () => {
+      if (!backupFile) throw new Error("Sélectionnez un fichier .db");
+      return api.restoreBackup(backupFile);
+    },
+    onSuccess: (res) => {
+      toast.success(res.message);
+      setBackupFile(null);
+      queryClient.invalidateQueries();
+    },
     onError: (err: Error) => toast.error(err.message),
   });
 
@@ -530,6 +545,67 @@ function SchedulerTab() {
             <CloudDownload className="h-4 w-4" />
             Mettre à jour les modules Woob
           </Button>
+        </CardContent>
+      </Card>
+
+      <Card className="md:col-span-2">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <Database className="h-4 w-4 text-blue-600" />
+            <span>Sauvegarde &amp; Restauration de la base</span>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-6 md:grid-cols-2">
+          <div className="space-y-3">
+            <p className="text-sm font-medium text-slate-800">Exporter une sauvegarde à chaud</p>
+            <p className="text-xs text-slate-500">
+              Télécharge une copie SQLite cohérente (compatible mode WAL) sans interrompre le serveur.
+            </p>
+            <a
+              href="/api/backup/export"
+              download
+              className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 shadow-xs transition-colors hover:bg-slate-50"
+            >
+              <Download className="h-4 w-4" />
+              Télécharger la base (.db)
+            </a>
+          </div>
+
+          <div className="space-y-3">
+            <p className="text-sm font-medium text-slate-800">Restaurer depuis un fichier .db</p>
+            <p className="text-xs text-slate-500">
+              Pour transférer vers un autre serveur, conservez la même variable{" "}
+              <code className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px]">
+                APP_SECRET_KEY
+              </code>{" "}
+              afin de déchiffrer vos connecteurs Woob.
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="file"
+                accept=".db,.sqlite,.sqlite3"
+                onChange={(e) => setBackupFile(e.target.files?.[0] || null)}
+                className="block flex-1 text-xs text-slate-600 file:mr-3 file:rounded-lg file:border file:border-slate-200 file:bg-slate-50 file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-slate-700 hover:file:bg-slate-100"
+              />
+              <Button
+                size="sm"
+                variant="danger"
+                disabled={!backupFile || restoreMutation.isPending}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      "Remplacer la base actuelle par cette sauvegarde ? Une copie de secours (.pre-restore.bak) sera conservée."
+                    )
+                  ) {
+                    restoreMutation.mutate();
+                  }
+                }}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                Restaurer
+              </Button>
+            </div>
+          </div>
         </CardContent>
       </Card>
     </div>

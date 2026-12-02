@@ -1,5 +1,5 @@
 import * as React from "react";
-import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { api } from "@/lib/api";
 import { sortCategoriesAlpha } from "@/lib/format";
@@ -11,6 +11,7 @@ import { EpargneView } from "@/views/EpargneView";
 import { CreditsView } from "@/views/CreditsView";
 import { SynthesisView } from "@/views/SynthesisView";
 import { ConfigView } from "@/views/ConfigView";
+import { LoginView } from "@/views/LoginView";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -22,13 +23,31 @@ const queryClient = new QueryClient({
 });
 
 function MainApp() {
+  const qc = useQueryClient();
   const [activeView, setActiveView] = React.useState<ViewId>("dashboard");
   const [year, setYear] = React.useState<number>(() => new Date().getFullYear());
   const [triagePreset, setTriagePreset] = React.useState(false);
 
+  const { data: authStatus, isLoading: isAuthLoading } = useQuery({
+    queryKey: ["auth-status"],
+    queryFn: api.getAuthStatus,
+    staleTime: 60_000,
+  });
+
+  React.useEffect(() => {
+    const handleUnauthorized = () => {
+      qc.invalidateQueries({ queryKey: ["auth-status"] });
+    };
+    window.addEventListener("compteapp:unauthorized", handleUnauthorized);
+    return () => window.removeEventListener("compteapp:unauthorized", handleUnauthorized);
+  }, [qc]);
+
+  const isAuthenticated = authStatus ? !authStatus.auth_enabled || authStatus.authenticated : false;
+
   const { data: stats, isLoading } = useQuery({
     queryKey: ["stats", year],
     queryFn: () => api.getStats(year),
+    enabled: isAuthenticated,
   });
 
   const accounts = stats?.accounts ?? [];
@@ -38,9 +57,34 @@ function MainApp() {
   );
   const availableYears = stats?.available_years ?? [year];
 
+  if (isAuthLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Chargement…
+      </div>
+    );
+  }
+
+  if (authStatus?.auth_enabled && !authStatus.authenticated) {
+    return (
+      <LoginView
+        totpEnabled={authStatus.totp_enabled}
+        onSuccess={() => {
+          qc.invalidateQueries({ queryKey: ["auth-status"] });
+        }}
+      />
+    );
+  }
+
   const handleOpenTriage = () => {
     setTriagePreset(true);
     setActiveView("transactions");
+  };
+
+  const handleLogout = async () => {
+    await api.logout();
+    qc.clear();
+    qc.invalidateQueries({ queryKey: ["auth-status"] });
   };
 
   return (
@@ -53,6 +97,8 @@ function MainApp() {
       year={year}
       onYearChange={setYear}
       availableYears={availableYears}
+      authEnabled={Boolean(authStatus?.auth_enabled)}
+      onLogout={handleLogout}
     >
       {activeView === "dashboard" && (
         <DashboardView

@@ -1,5 +1,6 @@
 # === Database and Bank Sync Credentials ===
 data/
+.env
 
 # === Python Cache & Environments ===
 __pycache__/

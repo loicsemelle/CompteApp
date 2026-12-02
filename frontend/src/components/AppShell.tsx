@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   CreditCard,
   LayoutDashboard,
+  LogOut,
   Menu,
   PiggyBank,
   RefreshCw,
@@ -72,6 +73,8 @@ interface AppShellProps {
   year: number;
   onYearChange: (y: number) => void;
   availableYears: number[];
+  authEnabled?: boolean;
+  onLogout?: () => void;
   children: React.ReactNode;
 }
 
@@ -81,6 +84,8 @@ export function AppShell({
   year,
   onYearChange,
   availableYears,
+  authEnabled = false,
+  onLogout,
   children,
 }: AppShellProps) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
@@ -195,9 +200,22 @@ export function AppShell({
       </nav>
 
       <div className="border-t border-slate-100 px-4 py-3.5">
-        <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
-          <span className={cn("h-2 w-2 rounded-full", statusDotClass)} />
-          <span>{statusLabel}</span>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs font-medium text-slate-700">
+            <span className={cn("h-2 w-2 rounded-full", statusDotClass)} />
+            <span>{statusLabel}</span>
+          </div>
+          {authEnabled && onLogout && (
+            <button
+              type="button"
+              onClick={onLogout}
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+              title="Déconnexion"
+            >
+              <LogOut className="h-3 w-3" />
+              <span>Quitter</span>
+            </button>
+          )}
         </div>
         <p className="mt-1 text-[11px] text-slate-400">Dernière sync : {lastSyncFormatted}</p>
       </div>

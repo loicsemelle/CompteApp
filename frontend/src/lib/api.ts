@@ -1,5 +1,6 @@
 import type {
   Account,
+  AuthStatus,
   Backend,
   Category,
   DetectTransfersResponse,
@@ -24,6 +25,9 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const data = isJson ? await res.json() : await res.text();
 
   if (!res.ok) {
+    if (res.status === 401 && !url.startsWith("/api/auth/")) {
+      window.dispatchEvent(new Event("compteapp:unauthorized"));
+    }
     const msg =
       typeof data === "object" && data !== null
         ? (data as { detail?: string; message?: string }).detail ||
@@ -44,6 +48,14 @@ function jsonRequest<T>(url: string, method: string, body?: unknown): Promise<T>
 }
 
 export const api = {
+  getAuthStatus: () => request<AuthStatus>("/api/auth/status"),
+  login: (password: string, totp_code = "") =>
+    jsonRequest<{ status: string; message: string }>("/api/auth/login", "POST", {
+      password,
+      totp_code,
+    }),
+  logout: () => jsonRequest<{ status: string; message: string }>("/api/auth/logout", "POST"),
+
   getStatus: () => request<SyncStatus>("/api/status"),
   triggerSync: () => jsonRequest<{ status: string; message: string }>("/api/sync", "POST"),
   triggerWoobUpdate: () =>
@@ -177,4 +189,12 @@ export const api = {
       "POST",
       payload
     ),
+  restoreBackup: (file: File) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return request<{ status: string; message: string }>("/api/backup/restore", {
+      method: "POST",
+      body: fd,
+    });
+  },
 };

@@ -1,6 +1,8 @@
 from app.routers import (
     accounts,
+    auth,
     backends,
+    backup,
     budgets,
     loans,
     logs,
@@ -14,7 +16,9 @@ from app.routers import (
 
 __all__ = [
     "accounts",
+    "auth",
     "backends",
+    "backup",
     "budgets",
     "loans",
     "logs",
