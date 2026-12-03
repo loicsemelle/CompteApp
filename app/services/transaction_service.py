@@ -185,6 +185,7 @@ def get_transactions(
             Transaction.checked,
             Transaction.decalage,
             Transaction.sync_timestamp,
+            Transaction.refund_for_transaction_id,
             Account.label.label("account_label"),
         )
         .join(Account, Transaction.account_id == Account.id)
@@ -195,7 +196,7 @@ def get_transactions(
     )
     rows = [dict(r) for r in session.execute(stmt).mappings().all()]
 
-    # Batch-load tags for returned transactions
+    # Batch-load tags and refund metadata for returned transactions
     if rows:
         tx_ids = [r["id"] for r in rows]
         tag_rows = session.execute(
@@ -214,8 +215,51 @@ def get_transactions(
             tags_map.setdefault(tr.transaction_id, []).append(
                 {"id": tr.id, "name": tr.name, "color": tr.color}
             )
+
+        # Parent expense info for linked refunds
+        parent_ids = {r["refund_for_transaction_id"] for r in rows if r.get("refund_for_transaction_id")}
+        parent_map: Dict[str, Dict[str, Any]] = {}
+        if parent_ids:
+            for p in session.execute(
+                select(Transaction.id, Transaction.label, Transaction.date).where(
+                    Transaction.id.in_(parent_ids)
+                )
+            ).all():
+                parent_map[p.id] = {"label": p.label, "date": p.date}
+
+        # Linked refunds for expenses (total + details)
+        linked_refund_rows = session.execute(
+            select(
+                Transaction.id,
+                Transaction.refund_for_transaction_id,
+                Transaction.date,
+                Transaction.label,
+                Transaction.amount,
+            )
+            .where(Transaction.refund_for_transaction_id.in_(tx_ids))
+            .order_by(Transaction.date.desc())
+        ).all()
+        refunded_map: Dict[str, float] = {}
+        linked_refunds_map: Dict[str, List[Dict[str, Any]]] = {}
+        for lr in linked_refund_rows:
+            parent_id = lr.refund_for_transaction_id
+            refunded_map[parent_id] = refunded_map.get(parent_id, 0.0) + float(lr.amount or 0.0)
+            linked_refunds_map.setdefault(parent_id, []).append(
+                {
+                    "id": lr.id,
+                    "date": lr.date,
+                    "label": lr.label,
+                    "amount": lr.amount,
+                }
+            )
+
         for r in rows:
             r["tags"] = tags_map.get(r["id"], [])
+            p_info = parent_map.get(r.get("refund_for_transaction_id") or "")
+            r["refund_for_label"] = p_info["label"] if p_info else None
+            r["refund_for_date"] = p_info["date"] if p_info else None
+            r["refunded_amount"] = round(refunded_map.get(r["id"], 0.0), 2)
+            r["linked_refunds"] = linked_refunds_map.get(r["id"], [])
 
     count_stmt = (
         select(func.count())

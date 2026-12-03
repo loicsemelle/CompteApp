@@ -29,6 +29,10 @@ class ApplyRulePayload(BaseModel):
     type: str
 
 
+class RefundLinkPayload(BaseModel):
+    expense_id: Optional[str] = None
+
+
 @router.get("/api/stats/forecast")
 def get_forecast(db: Session = Depends(get_db)):
     return pfm_service.get_end_of_month_forecast(db)
@@ -122,4 +126,34 @@ def save_and_apply_rule(payload: ApplyRulePayload, db: Session = Depends(get_db)
         }
     except Exception as e:
         db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.put("/api/transactions/{transaction_id}/refund-link")
+def update_refund_link(
+    transaction_id: str, payload: RefundLinkPayload, db: Session = Depends(get_db)
+):
+    try:
+        res = pfm_service.link_refund(db, transaction_id, payload.expense_id)
+        db.commit()
+        return res
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/api/transactions/{transaction_id}/refund-candidates")
+def list_refund_candidates(
+    transaction_id: str,
+    search: Optional[str] = None,
+    db: Session = Depends(get_db),
+):
+    try:
+        return pfm_service.get_refund_candidates(db, transaction_id, search=search)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

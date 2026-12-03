@@ -1,5 +1,5 @@
 import calendar
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
@@ -44,42 +44,67 @@ def get_end_of_month_forecast(session: Session, ref_date: Optional[datetime] = N
         ).all()
     }
 
-    # Current month realized transactions (accounting for decalage)
-    prev_year, prev_month = (year - 1, 12) if month == 1 else (year, month - 1)
+    # Current month realized transactions (accounting for decalage and Option A refund links)
+    win_start = (now - timedelta(days=95)).strftime("%Y-%m-%d")
+    win_end = (now + timedelta(days=95)).strftime("%Y-%m-%d")
     tx_rows = session.execute(
         select(
+            Transaction.id,
             Transaction.date,
             Transaction.amount,
             Transaction.type,
             Transaction.category,
             Transaction.decalage,
+            Transaction.refund_for_transaction_id,
         )
         .join(Account, Transaction.account_id == Account.id)
         .where(
-            Transaction.date >= f"{prev_year}-{prev_month:02d}-01",
-            Transaction.date <= f"{year}-{month:02d}-{days_in_month:02d}",
+            Transaction.date >= win_start,
+            Transaction.date <= win_end,
             Account.include_in_budget_and_list == 1,
         )
     ).all()
 
+    tx_by_id = {t.id: t for t in tx_rows}
+    missing_parent_ids = {
+        t.refund_for_transaction_id
+        for t in tx_rows
+        if t.refund_for_transaction_id and t.refund_for_transaction_id not in tx_by_id
+    }
+    if missing_parent_ids:
+        for p in session.execute(
+            select(
+                Transaction.id,
+                Transaction.date,
+                Transaction.amount,
+                Transaction.type,
+                Transaction.category,
+                Transaction.decalage,
+                Transaction.refund_for_transaction_id,
+            ).where(Transaction.id.in_(missing_parent_ids))
+        ).all():
+            tx_by_id[p.id] = p
     realized_by_cat: Dict[str, Decimal] = {}
     for t in tx_rows:
+        eff = tx_by_id.get(t.refund_for_transaction_id) if t.refund_for_transaction_id else t
+        if eff is None:
+            eff = t
         try:
-            dt = datetime.strptime(t.date, "%Y-%m-%d")
+            dt = datetime.strptime(eff.date, "%Y-%m-%d")
         except ValueError:
             continue
-        if t.decalage:
+        if eff.decalage:
             b_month = f"{dt.year + 1}-01" if dt.month == 12 else f"{dt.year}-{dt.month + 1:02d}"
         else:
             b_month = f"{dt.year}-{dt.month:02d}"
-        if b_month != month_str or not t.category:
+        if b_month != month_str or not eff.category:
             continue
 
         amt = Decimal(str(t.amount))
-        if t.type in ("Dépense fixe", "Dépense variable"):
-            realized_by_cat[t.category] = realized_by_cat.get(t.category, Decimal("0")) + (-amt)
-        elif t.type == "Revenu":
-            realized_by_cat[t.category] = realized_by_cat.get(t.category, Decimal("0")) + amt
+        if eff.type in ("Dépense fixe", "Dépense variable"):
+            realized_by_cat[eff.category] = realized_by_cat.get(eff.category, Decimal("0")) + (-amt)
+        elif eff.type == "Revenu":
+            realized_by_cat[eff.category] = realized_by_cat.get(eff.category, Decimal("0")) + amt
 
     expected_income_remaining = Decimal("0")
     expected_fixed_remaining = Decimal("0")
@@ -450,3 +475,137 @@ def apply_rule_to_existing(
             tx.type = tr_type
             updated += 1
     return updated
+
+
+def link_refund(
+    session: Session, refund_id: str, expense_id: Optional[str]
+) -> Dict[str, Any]:
+    """Link a positive refund transaction to an expense (or unlink if expense_id is None/empty)."""
+    refund_tx = session.get(Transaction, refund_id)
+    if not refund_tx:
+        raise ValueError("Transaction de remboursement introuvable.")
+
+    if not expense_id:
+        refund_tx.refund_for_transaction_id = None
+        refund_tx.type = "Revenu"
+        refund_tx.category = "Autre"
+        return {"status": "unlinked", "refund_id": refund_id}
+
+    if refund_id == expense_id:
+        raise ValueError("Une transaction ne peut pas se rembourser elle-même.")
+    if refund_tx.amount <= 0:
+        raise ValueError("Seule une opération positive peut être associée comme remboursement.")
+
+    expense_tx = session.get(Transaction, expense_id)
+    if not expense_tx:
+        raise ValueError("Dépense d'origine introuvable.")
+    if expense_tx.amount >= 0:
+        raise ValueError("La transaction cible doit être une dépense (montant négatif).")
+
+    refund_tx.refund_for_transaction_id = expense_tx.id
+    refund_tx.category = expense_tx.category
+    refund_tx.type = expense_tx.type
+    return {
+        "status": "linked",
+        "refund_id": refund_id,
+        "expense_id": expense_tx.id,
+        "expense_label": expense_tx.label,
+    }
+
+
+def get_refund_candidates(
+    session: Session,
+    refund_id: str,
+    search: Optional[str] = None,
+    limit: int = 15,
+) -> List[Dict[str, Any]]:
+    """Suggest candidate expense (or unlinked refund) transactions for a given transaction."""
+    tx = session.get(Transaction, refund_id)
+    if not tx:
+        raise ValueError("Transaction introuvable.")
+
+    looking_for_refund = tx.amount < 0
+    filters = [
+        Transaction.amount > 0 if looking_for_refund else Transaction.amount < 0,
+        Transaction.id != refund_id,
+        Account.include_in_budget_and_list == 1,
+    ]
+    if looking_for_refund:
+        filters.append(Transaction.refund_for_transaction_id.is_(None))
+
+    if search and search.strip():
+        filters.append(Transaction.label.ilike(f"%{search.strip()}%"))
+    else:
+        try:
+            ref_dt = datetime.strptime(tx.date, "%Y-%m-%d")
+            date_min = (ref_dt - timedelta(days=90)).strftime("%Y-%m-%d")
+            date_max = (ref_dt + timedelta(days=90)).strftime("%Y-%m-%d")
+            filters.append(Transaction.date >= date_min)
+            filters.append(Transaction.date <= date_max)
+        except ValueError:
+            pass
+
+    rows = session.execute(
+        select(
+            Transaction.id,
+            Transaction.date,
+            Transaction.label,
+            Transaction.amount,
+            Transaction.category,
+            Account.label.label("account_label"),
+        )
+        .join(Account, Transaction.account_id == Account.id)
+        .where(*filters)
+        .order_by(Transaction.date.desc())
+        .limit(100)
+    ).all()
+
+    if not rows:
+        return []
+
+    refunded_map: Dict[str, float] = {}
+    if not looking_for_refund:
+        cand_ids = [r.id for r in rows]
+        refunded_rows = session.execute(
+            select(
+                Transaction.refund_for_transaction_id,
+                func.sum(Transaction.amount).label("total_ref"),
+            )
+            .where(Transaction.refund_for_transaction_id.in_(cand_ids))
+            .group_by(Transaction.refund_for_transaction_id)
+        ).all()
+        refunded_map = {r.refund_for_transaction_id: float(r.total_ref or 0.0) for r in refunded_rows}
+
+    anchor_abs = abs(float(tx.amount))
+    try:
+        ref_dt = datetime.strptime(tx.date, "%Y-%m-%d")
+    except ValueError:
+        ref_dt = datetime.now()
+
+    def _score(r: Any) -> tuple[int, int, int]:
+        cand_abs = abs(float(r.amount))
+        exact_match = 0 if abs(cand_abs - anchor_abs) < 0.01 else 1
+        if looking_for_refund:
+            fits_or_covers = 0 if cand_abs <= anchor_abs + 0.01 else 1
+        else:
+            fits_or_covers = 0 if cand_abs + 0.01 >= anchor_abs else 1
+        try:
+            dt = datetime.strptime(r.date, "%Y-%m-%d")
+            days_diff = abs((ref_dt - dt).days)
+        except ValueError:
+            days_diff = 999
+        return (exact_match, fits_or_covers, days_diff)
+
+    sorted_rows = sorted(rows, key=_score)[:limit]
+    return [
+        {
+            "id": r.id,
+            "date": r.date,
+            "label": r.label,
+            "amount": r.amount,
+            "category": r.category,
+            "account_label": r.account_label,
+            "already_refunded": 0.0 if looking_for_refund else round(refunded_map.get(r.id, 0.0), 2),
+        }
+        for r in sorted_rows
+    ]

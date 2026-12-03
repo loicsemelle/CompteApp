@@ -397,6 +397,18 @@ export function TransactionsView({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="truncate font-medium text-slate-900">{t.label}</span>
                         {t.decalage === 1 && <Badge variant="warning">M+1</Badge>}
+                        {t.refund_for_transaction_id && (
+                          <Badge variant="info">
+                            Remb. → {t.refund_for_label || "Dépense"}
+                          </Badge>
+                        )}
+                        {t.amount < 0 && (t.refunded_amount ?? 0) > 0 && (
+                          <Badge variant="success">
+                            {Math.abs(t.amount + (t.refunded_amount ?? 0)) < 0.01
+                              ? "Remboursé 100 %"
+                              : `Net : ${formatCurrency(t.amount + (t.refunded_amount ?? 0))}`}
+                          </Badge>
+                        )}
                         {(t.tags ?? []).map((tg) => (
                           <span
                             key={tg.id}
@@ -441,7 +453,16 @@ export function TransactionsView({
                         t.amount >= 0 ? "text-emerald-700" : "text-slate-900"
                       }`}
                     >
-                      {formatCurrency(t.amount, true)}
+                      {t.amount < 0 && (t.refunded_amount ?? 0) > 0 ? (
+                        <div>
+                          <span>{formatCurrency(Math.min(0, t.amount + (t.refunded_amount ?? 0)))}</span>
+                          <span className="ml-1.5 text-[11px] font-normal text-slate-400 line-through">
+                            {formatCurrency(t.amount)}
+                          </span>
+                        </div>
+                      ) : (
+                        formatCurrency(t.amount, true)
+                      )}
                     </td>
                   </tr>
                 ))
@@ -509,6 +530,12 @@ export function TransactionsView({
           queryClient.invalidateQueries({ queryKey: ["transactions"] });
           queryClient.invalidateQueries({ queryKey: ["tags-summary"] });
         }}
+        onRefundLinked={() => {
+          setSelectedTx(null);
+          queryClient.invalidateQueries({ queryKey: ["transactions"] });
+          queryClient.invalidateQueries({ queryKey: ["stats"] });
+          queryClient.invalidateQueries({ queryKey: ["forecast"] });
+        }}
       />
 
       {/* Modal Nouvelle Opération */}
@@ -544,6 +571,7 @@ function TransactionDrawer({
   onDelete,
   onSplitSuccess,
   onTagsUpdated,
+  onRefundLinked,
 }: {
   tx: Transaction | null;
   categories: Category[];
@@ -556,6 +584,7 @@ function TransactionDrawer({
   onDelete: (id: string) => void;
   onSplitSuccess: () => void;
   onTagsUpdated: (txId: string, nextTags: Tag[]) => void;
+  onRefundLinked: () => void;
 }) {
   const queryClient = useQueryClient();
   const [note, setNote] = React.useState("");
@@ -663,6 +692,13 @@ function TransactionDrawer({
 
         {!splitMode ? (
           <div className="space-y-5">
+            {tx.amount > 0 && (
+              <RefundLinkerSection tx={tx} onChanged={onRefundLinked} />
+            )}
+            {tx.amount < 0 && (
+              <ExpenseRefundsSection tx={tx} onChanged={onRefundLinked} />
+            )}
+
             {/* Tags */}
             <div className="space-y-2">
               <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700">
@@ -857,6 +893,223 @@ function TransactionDrawer({
         )}
       </div>
     </Sheet>
+  );
+}
+
+function RefundLinkerSection({
+  tx,
+  onChanged,
+}: {
+  tx: Transaction;
+  onChanged: () => void;
+}) {
+  const [search, setSearch] = React.useState("");
+
+  const { data: candidates = [], isLoading } = useQuery({
+    queryKey: ["refund-candidates", tx.id, search],
+    queryFn: () => api.getRefundCandidates(tx.id, search || undefined),
+    enabled: !tx.refund_for_transaction_id,
+  });
+
+  const linkMutation = useMutation({
+    mutationFn: (expenseId: string | null) => api.linkRefund(tx.id, expenseId),
+    onSuccess: (_res, expenseId) => {
+      toast.success(
+        expenseId
+          ? "Remboursement associé (imputé sur le mois de la dépense)"
+          : "Remboursement dissocié"
+      );
+      onChanged();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-blue-200/80 bg-blue-50/40 p-3.5">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-slate-800">
+          Remboursement d&apos;une dépense
+        </span>
+        <Badge variant="info">Option A</Badge>
+      </div>
+
+      {tx.refund_for_transaction_id ? (
+        <div className="space-y-2">
+          <p className="text-xs text-slate-700">
+            Associé à : <strong>{tx.refund_for_label || tx.refund_for_transaction_id}</strong>
+            {tx.refund_for_date ? ` (${formatDate(tx.refund_for_date)})` : ""}
+          </p>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={linkMutation.isPending}
+            onClick={() => linkMutation.mutate(null)}
+          >
+            Dissocier
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <Input
+            placeholder="Rechercher la dépense d'origine…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-8 text-xs"
+          />
+          {isLoading ? (
+            <p className="text-xs text-slate-400">Recherche des dépenses…</p>
+          ) : candidates.length === 0 ? (
+            <p className="text-xs text-slate-400">Aucune dépense correspondante trouvée.</p>
+          ) : (
+            <div className="max-h-40 divide-y divide-slate-200/70 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+              {candidates.map((c) => (
+                <div
+                  key={c.id}
+                  className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-slate-900">{c.label}</p>
+                    <p className="truncate text-[11px] text-slate-500">
+                      {formatDate(c.date)} • {c.category || "Sans cat."} •{" "}
+                      <span className="font-semibold text-slate-700 tabular-nums">
+                        {formatCurrency(c.amount)}
+                      </span>
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={linkMutation.isPending}
+                    onClick={() => linkMutation.mutate(c.id)}
+                  >
+                    Associer
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ExpenseRefundsSection({
+  tx,
+  onChanged,
+}: {
+  tx: Transaction;
+  onChanged: () => void;
+}) {
+  const [search, setSearch] = React.useState("");
+
+  const { data: candidates = [], isLoading } = useQuery({
+    queryKey: ["expense-refund-candidates", tx.id, search],
+    queryFn: () => api.getRefundCandidates(tx.id, search || undefined),
+  });
+
+  const linkMutation = useMutation({
+    mutationFn: ({ refundId, expenseId }: { refundId: string; expenseId: string | null }) =>
+      api.linkRefund(refundId, expenseId),
+    onSuccess: (_res, vars) => {
+      toast.success(
+        vars.expenseId
+          ? "Remboursement associé à cette dépense"
+          : "Remboursement dissocié"
+      );
+      onChanged();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const linked = tx.linked_refunds ?? [];
+  const refundedTotal = tx.refunded_amount ?? 0;
+
+  return (
+    <div className="space-y-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/40 p-3.5">
+      <div className="flex items-center justify-between">
+        <span className="text-xs font-semibold text-slate-800">
+          Remboursements associés
+        </span>
+        {refundedTotal > 0 ? (
+          <Badge variant="success">
+            Net : {formatCurrency(tx.amount + refundedTotal)}
+          </Badge>
+        ) : (
+          <Badge variant="info">Option A</Badge>
+        )}
+      </div>
+
+      {linked.length > 0 && (
+        <div className="divide-y divide-emerald-200/60 rounded-lg border border-emerald-200 bg-white">
+          {linked.map((ref) => (
+            <div
+              key={ref.id}
+              className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs"
+            >
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium text-slate-900">{ref.label}</p>
+                <p className="truncate text-[11px] text-slate-500">
+                  {formatDate(ref.date)} •{" "}
+                  <span className="font-semibold text-emerald-700 tabular-nums">
+                    {formatCurrency(ref.amount, true)}
+                  </span>
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={linkMutation.isPending}
+                onClick={() => linkMutation.mutate({ refundId: ref.id, expenseId: null })}
+              >
+                Dissocier
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <Input
+          placeholder="Rechercher un remboursement reçu…"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="h-8 text-xs"
+        />
+        {isLoading ? (
+          <p className="text-xs text-slate-400">Recherche des remboursements…</p>
+        ) : candidates.length === 0 ? (
+          <p className="text-xs text-slate-400">Aucun remboursement non associé trouvé.</p>
+        ) : (
+          <div className="max-h-40 divide-y divide-slate-200/70 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+            {candidates.map((c) => (
+              <div
+                key={c.id}
+                className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium text-slate-900">{c.label}</p>
+                  <p className="truncate text-[11px] text-slate-500">
+                    {formatDate(c.date)} • {c.category || "Sans cat."} •{" "}
+                    <span className="font-semibold text-emerald-700 tabular-nums">
+                      {formatCurrency(c.amount, true)}
+                    </span>
+                  </p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={linkMutation.isPending}
+                  onClick={() => linkMutation.mutate({ refundId: c.id, expenseId: tx.id })}
+                >
+                  Associer
+                </Button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 

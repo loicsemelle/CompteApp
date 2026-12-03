@@ -36,6 +36,13 @@ export interface TagSummary extends Tag {
   incomes: number;
 }
 
+export interface LinkedRefund {
+  id: string;
+  date: string;
+  label: string;
+  amount: number;
+}
+
 export interface Transaction {
   id: string;
   account_id: string;
@@ -51,6 +58,21 @@ export interface Transaction {
   sync_timestamp: string | null;
   account_label: string;
   tags?: Tag[];
+  refund_for_transaction_id?: string | null;
+  refund_for_label?: string | null;
+  refund_for_date?: string | null;
+  refunded_amount?: number;
+  linked_refunds?: LinkedRefund[];
+}
+
+export interface RefundCandidate {
+  id: string;
+  date: string;
+  label: string;
+  amount: number;
+  category: string | null;
+  account_label: string;
+  already_refunded: number;
 }
 
 export interface ForecastResponse {

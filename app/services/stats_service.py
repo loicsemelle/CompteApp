@@ -61,22 +61,46 @@ def get_financial_stats(session: Session, year: Optional[int] = None) -> Dict[st
     ).all():
         specific_budgets[(mb.category_name, mb.month)] = mb.budget
 
+    # 3. Transactions for the year (wide window for decalage + cross-year Option A refund links)
     tx_rows = session.execute(
         select(
+            Transaction.id,
             Transaction.date,
             Transaction.amount,
             Transaction.type,
             Transaction.category,
             Transaction.decalage,
             Transaction.checked,
+            Transaction.refund_for_transaction_id,
         )
         .join(Account, Transaction.account_id == Account.id)
         .where(
-            Transaction.date >= f"{year - 1}-11-01",
-            Transaction.date <= f"{year}-12-31",
+            Transaction.date >= f"{year - 1}-10-01",
+            Transaction.date <= f"{year + 1}-03-31",
             Account.include_in_budget_and_list == 1,
         )
     ).all()
+
+    tx_by_id = {t.id: t for t in tx_rows}
+    missing_parent_ids = {
+        t.refund_for_transaction_id
+        for t in tx_rows
+        if t.refund_for_transaction_id and t.refund_for_transaction_id not in tx_by_id
+    }
+    if missing_parent_ids:
+        for p in session.execute(
+            select(
+                Transaction.id,
+                Transaction.date,
+                Transaction.amount,
+                Transaction.type,
+                Transaction.category,
+                Transaction.decalage,
+                Transaction.checked,
+                Transaction.refund_for_transaction_id,
+            ).where(Transaction.id.in_(missing_parent_ids))
+        ).all():
+            tx_by_id[p.id] = p
 
     months = [f"{year}-{m:02d}" for m in range(1, 13)]
     monthly_acc: Dict[str, Dict[str, Any]] = {}
@@ -94,12 +118,17 @@ def get_financial_stats(session: Session, year: Optional[int] = None) -> Dict[st
         }
 
     for t in tx_rows:
+        # Option A: if linked as a refund, attribute to the original expense's month, type & category
+        eff = tx_by_id.get(t.refund_for_transaction_id) if t.refund_for_transaction_id else t
+        if eff is None:
+            eff = t
+
         try:
-            dt = datetime.strptime(t.date, "%Y-%m-%d")
+            dt = datetime.strptime(eff.date, "%Y-%m-%d")
         except ValueError:
             continue
 
-        if t.decalage:
+        if eff.decalage:
             b_month = f"{dt.year + 1}-01" if dt.month == 12 else f"{dt.year}-{dt.month + 1:02d}"
         else:
             b_month = f"{dt.year}-{dt.month:02d}"
@@ -108,8 +137,8 @@ def get_financial_stats(session: Session, year: Optional[int] = None) -> Dict[st
             continue
 
         amt = Decimal(str(t.amount))
-        tr_type = t.type
-        category = t.category
+        tr_type = eff.type
+        category = eff.category
 
         if tr_type == "Revenu":
             monthly_acc[b_month]["income"] += amt

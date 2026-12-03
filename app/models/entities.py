@@ -89,6 +89,7 @@ class Transaction(Base):
         Index("ix_transactions_category", "category"),
         Index("ix_transactions_coming", "coming"),
         Index("ix_transactions_parent_id", "parent_transaction_id"),
+        Index("ix_transactions_refund_for", "refund_for_transaction_id"),
     )
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -115,6 +116,11 @@ class Transaction(Base):
     parent_transaction_id: Mapped[Optional[str]] = mapped_column(
         String,
         ForeignKey("transactions.id", ondelete="CASCADE"),
+        nullable=True,
+    )
+    refund_for_transaction_id: Mapped[Optional[str]] = mapped_column(
+        String,
+        ForeignKey("transactions.id", ondelete="SET NULL"),
         nullable=True,
     )
 

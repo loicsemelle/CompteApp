@@ -7,6 +7,7 @@ import type {
   ForecastResponse,
   Loan,
   NetWorthPoint,
+  RefundCandidate,
   Rule,
   SavingsRateItem,
   StatsResponse,
@@ -197,4 +198,16 @@ export const api = {
       body: fd,
     });
   },
+  getRefundCandidates: (transactionId: string, search?: string) => {
+    const qs = search ? `?search=${encodeURIComponent(search)}` : "";
+    return request<RefundCandidate[]>(
+      `/api/transactions/${encodeURIComponent(transactionId)}/refund-candidates${qs}`
+    );
+  },
+  linkRefund: (transactionId: string, expenseId: string | null) =>
+    jsonRequest<{ status: string; message?: string }>(
+      `/api/transactions/${encodeURIComponent(transactionId)}/refund-link`,
+      "PUT",
+      { expense_id: expenseId }
+    ),
 };
