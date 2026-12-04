@@ -40,6 +40,14 @@ def get_all_transactions(
     return {"transactions": txs, "total": total}
 
 
+@router.get("/{transaction_id}")
+def get_single_transaction(transaction_id: str, db: Session = Depends(get_db)):
+    tx = transaction_service.get_transaction_by_id(db, transaction_id)
+    if not tx:
+        raise HTTPException(status_code=404, detail="Transaction non trouvée.")
+    return tx
+
+
 @router.post("")
 def api_create_transaction(payload: CreateTransactionPayload, db: Session = Depends(get_db)):
     try:

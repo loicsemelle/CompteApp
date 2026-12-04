@@ -208,6 +208,23 @@ export function TransactionsView({
   const transactions = data?.transactions ?? [];
   const total = data?.total ?? 0;
 
+  const openTransactionById = React.useCallback(
+    async (id: string) => {
+      const local = transactions.find((item) => item.id === id);
+      if (local) {
+        setSelectedTx(local);
+        return;
+      }
+      try {
+        const fetched = await api.getTransaction(id);
+        setSelectedTx(fetched);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Impossible d'ouvrir la transaction");
+      }
+    },
+    [transactions]
+  );
+
   return (
     <div className="space-y-4">
       {/* Toolbar */}
@@ -414,16 +431,44 @@ export function TransactionsView({
                         <span className="truncate font-medium text-slate-900">{t.label}</span>
                         {t.decalage === 1 && <Badge variant="warning">M+1</Badge>}
                         {t.refund_for_transaction_id && (
-                          <Badge variant="info">
-                            Remb. → {t.refund_for_label || "Dépense"}
-                          </Badge>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openTransactionById(t.refund_for_transaction_id!);
+                            }}
+                            className="cursor-pointer rounded-full transition-opacity hover:opacity-80"
+                            title="Ouvrir la dépense associée"
+                          >
+                            <Badge variant="info">
+                              Remb. → {t.refund_for_label || "Dépense"}
+                            </Badge>
+                          </button>
                         )}
                         {t.amount < 0 && (t.refunded_amount ?? 0) > 0 && (
-                          <Badge variant="success">
-                            {Math.abs(t.amount + (t.refunded_amount ?? 0)) < 0.01
-                              ? "Remboursé 100 %"
-                              : `Net : ${formatCurrency(t.amount + (t.refunded_amount ?? 0))}`}
-                          </Badge>
+                          t.linked_refunds && t.linked_refunds.length > 0 ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openTransactionById(t.linked_refunds![0].id);
+                              }}
+                              className="cursor-pointer rounded-full transition-opacity hover:opacity-80"
+                              title="Ouvrir le remboursement associé"
+                            >
+                              <Badge variant="success">
+                                {Math.abs(t.amount + (t.refunded_amount ?? 0)) < 0.01
+                                  ? "Remboursé 100 %"
+                                  : `Net : ${formatCurrency(t.amount + (t.refunded_amount ?? 0))}`}
+                              </Badge>
+                            </button>
+                          ) : (
+                            <Badge variant="success">
+                              {Math.abs(t.amount + (t.refunded_amount ?? 0)) < 0.01
+                                ? "Remboursé 100 %"
+                                : `Net : ${formatCurrency(t.amount + (t.refunded_amount ?? 0))}`}
+                            </Badge>
+                          )
                         )}
                         {(t.tags ?? []).map((tg) => (
                           <span
@@ -566,6 +611,7 @@ export function TransactionsView({
           queryClient.invalidateQueries({ queryKey: ["stats"] });
           queryClient.invalidateQueries({ queryKey: ["forecast"] });
         }}
+        onOpenTransaction={openTransactionById}
       />
 
       {/* Modal Nouvelle Opération */}
@@ -603,6 +649,7 @@ function TransactionDrawer({
   onSplitSuccess,
   onTagsUpdated,
   onRefundLinked,
+  onOpenTransaction,
 }: {
   tx: Transaction | null;
   accounts: Account[];
@@ -625,6 +672,7 @@ function TransactionDrawer({
   onSplitSuccess: () => void;
   onTagsUpdated: (txId: string, nextTags: Tag[]) => void;
   onRefundLinked: () => void;
+  onOpenTransaction: (id: string) => void;
 }) {
   const queryClient = useQueryClient();
   const [label, setLabel] = React.useState("");
@@ -754,10 +802,18 @@ function TransactionDrawer({
         {!splitMode ? (
           <div className="space-y-5">
             {tx.amount > 0 && (
-              <RefundLinkerSection tx={tx} onChanged={onRefundLinked} />
+              <RefundLinkerSection
+                tx={tx}
+                onChanged={onRefundLinked}
+                onOpenTransaction={onOpenTransaction}
+              />
             )}
             {tx.amount < 0 && (
-              <ExpenseRefundsSection tx={tx} onChanged={onRefundLinked} />
+              <ExpenseRefundsSection
+                tx={tx}
+                onChanged={onRefundLinked}
+                onOpenTransaction={onOpenTransaction}
+              />
             )}
 
             {/* Tags */}
@@ -1071,9 +1127,11 @@ function TransactionDrawer({
 function RefundLinkerSection({
   tx,
   onChanged,
+  onOpenTransaction,
 }: {
   tx: Transaction;
   onChanged: () => void;
+  onOpenTransaction: (id: string) => void;
 }) {
   const [search, setSearch] = React.useState("");
 
@@ -1102,13 +1160,20 @@ function RefundLinkerSection({
         <span className="text-xs font-semibold text-slate-800">
           Remboursement d&apos;une dépense
         </span>
-        <Badge variant="info">Option A</Badge>
       </div>
 
       {tx.refund_for_transaction_id ? (
         <div className="space-y-2">
           <p className="text-xs text-slate-700">
-            Associé à : <strong>{tx.refund_for_label || tx.refund_for_transaction_id}</strong>
+            Associé à :{" "}
+            <button
+              type="button"
+              onClick={() => onOpenTransaction(tx.refund_for_transaction_id!)}
+              className="text-left font-semibold text-blue-700 hover:underline"
+              title="Ouvrir la dépense associée"
+            >
+              {tx.refund_for_label || tx.refund_for_transaction_id}
+            </button>
             {tx.refund_for_date ? ` (${formatDate(tx.refund_for_date)})` : ""}
           </p>
           <Button
@@ -1168,9 +1233,11 @@ function RefundLinkerSection({
 function ExpenseRefundsSection({
   tx,
   onChanged,
+  onOpenTransaction,
 }: {
   tx: Transaction;
   onChanged: () => void;
+  onOpenTransaction: (id: string) => void;
 }) {
   const [search, setSearch] = React.useState("");
 
@@ -1202,12 +1269,10 @@ function ExpenseRefundsSection({
         <span className="text-xs font-semibold text-slate-800">
           Remboursements associés
         </span>
-        {refundedTotal > 0 ? (
+        {refundedTotal > 0 && (
           <Badge variant="success">
             Net : {formatCurrency(tx.amount + refundedTotal)}
           </Badge>
-        ) : (
-          <Badge variant="info">Option A</Badge>
         )}
       </div>
 
@@ -1215,7 +1280,14 @@ function ExpenseRefundsSection({
         <div className="divide-y divide-emerald-200/60 rounded-lg border border-emerald-200 bg-white">
           {linked.map((ref) => (
             <div key={ref.id} className="px-2.5 py-2 text-xs">
-              <p className="break-words font-medium leading-snug text-slate-900">{ref.label}</p>
+              <button
+                type="button"
+                onClick={() => onOpenTransaction(ref.id)}
+                className="break-words text-left font-medium leading-snug text-slate-900 hover:text-blue-700 hover:underline"
+                title="Ouvrir le remboursement associé"
+              >
+                {ref.label}
+              </button>
               <div className="mt-1.5 flex items-center justify-between gap-2">
                 <span className="text-[11px] text-slate-500">{formatDate(ref.date)}</span>
                 <div className="flex shrink-0 items-center gap-2">

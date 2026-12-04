@@ -39,11 +39,17 @@ def test_refund_link_option_a_multi_month_and_multi_refunds():
         assert feb["income"] == 0.0
         assert feb["variable"] == 0.0
 
-        # Vérifier les métadonnées dans /api/transactions
+        # Vérifier les métadonnées dans /api/transactions et /api/transactions/{id}
         txs = {t["id"]: t for t in client.get("/api/transactions").json()["transactions"]}
         assert txs[exp_id]["refunded_amount"] == 60.0
         assert txs[cpam_id]["refund_for_transaction_id"] == exp_id
         assert txs[cpam_id]["refund_for_label"] == "DR MARTIN"
+
+        single_exp = client.get(f"/api/transactions/{exp_id}")
+        assert single_exp.status_code == 200
+        assert single_exp.json()["refunded_amount"] == 60.0
+        assert len(single_exp.json()["linked_refunds"]) == 2
+        assert client.get("/api/transactions/NOPE_ID").status_code == 404
 
         # Dissocier le remboursement Mutuelle -> reste 18 EUR en Janvier, +18 EUR en revenu Février
         r_unlink = client.put(f"/api/transactions/{mut_id}/refund-link", json={"expense_id": None})

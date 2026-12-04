@@ -142,8 +142,9 @@ def get_transactions(
     date_to: Optional[str] = None,
     to_triage: bool = False,
     tag_id: Optional[int] = None,
+    tx_id: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
-    filters = [Account.include_in_budget_and_list == 1]
+    filters = [Transaction.id == tx_id] if tx_id else [Account.include_in_budget_and_list == 1]
     if search:
         filters.append(Transaction.label.ilike(f"%{search}%"))
     if account_id:
@@ -269,6 +270,11 @@ def get_transactions(
     )
     total_count = int(session.scalar(count_stmt) or 0)
     return rows, total_count
+
+
+def get_transaction_by_id(session: Session, tx_id: str) -> Optional[Dict[str, Any]]:
+    rows, _ = get_transactions(session, limit=1, tx_id=tx_id)
+    return rows[0] if rows else None
 
 
 def update_transaction(

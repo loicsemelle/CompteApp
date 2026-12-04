@@ -15,6 +15,7 @@ import type {
   SyncStatus,
   Tag,
   TagSummary,
+  Transaction,
   TransactionsResponse,
   WoobModuleField,
 } from "@/types/api";
@@ -82,6 +83,8 @@ export const api = {
     });
     return request<TransactionsResponse>(`/api/transactions?${qs.toString()}`);
   },
+  getTransaction: (id: string) =>
+    request<Transaction>(`/api/transactions/${encodeURIComponent(id)}`),
   createTransaction: (payload: {
     account_id: string;
     date: string;
