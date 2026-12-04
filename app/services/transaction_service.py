@@ -278,22 +278,80 @@ def update_transaction(
     note: Optional[str] = None,
     checked: Optional[bool] = None,
     decalage: Optional[bool] = None,
+    label: Optional[str] = None,
+    date: Optional[str] = None,
+    amount: Optional[float] = None,
+    account_id: Optional[str] = None,
 ) -> None:
     tx = session.get(Transaction, t_id)
     if not tx:
-        return
+        raise LookupError("Transaction non trouvée.")
+
+    old_account_id = tx.account_id
+    old_amount = Decimal(str(tx.amount))
+
+    if label is not None:
+        clean_label = label.strip()
+        if not clean_label:
+            raise ValueError("Le libellé ne peut pas être vide.")
+        tx.label = clean_label
+
+    if date is not None:
+        try:
+            datetime.strptime(date, "%Y-%m-%d")
+        except ValueError:
+            raise ValueError("Format de date invalide (YYYY-MM-DD attendu).")
+        if tx.rdate == tx.date or not tx.rdate:
+            tx.rdate = date
+        tx.date = date
+
+    if account_id is not None and account_id != tx.account_id:
+        target_acc = session.get(Account, account_id)
+        if not target_acc:
+            raise ValueError("Compte cible introuvable.")
+        tx.account_id = account_id
+
+    if amount is not None:
+        tx.amount = float(amount)
+        if tx.amount <= 0 and tx.refund_for_transaction_id:
+            tx.refund_for_transaction_id = None
+        if tx.amount >= 0:
+            for child_ref in session.scalars(
+                select(Transaction).where(Transaction.refund_for_transaction_id == tx.id)
+            ).all():
+                child_ref.refund_for_transaction_id = None
 
     if category is not None:
         tx.category = category
         cat_type = session.scalar(select(Category.type).where(Category.name == category))
         if cat_type:
             tx.type = cat_type
+        for child_ref in session.scalars(
+            select(Transaction).where(Transaction.refund_for_transaction_id == tx.id)
+        ).all():
+            child_ref.category = tx.category
+            child_ref.type = tx.type
     if note is not None:
         tx.note = note
     if checked is not None:
         tx.checked = 1 if checked else 0
     if decalage is not None:
         tx.decalage = 1 if decalage else 0
+
+    new_account_id = tx.account_id
+    new_amount = Decimal(str(tx.amount))
+    if old_account_id == new_account_id:
+        if new_amount != old_amount:
+            acc = session.get(Account, old_account_id)
+            if acc and acc.backend_name == "Manuel":
+                acc.balance = float(Decimal(str(acc.balance)) + (new_amount - old_amount))
+    else:
+        old_acc = session.get(Account, old_account_id)
+        if old_acc and old_acc.backend_name == "Manuel":
+            old_acc.balance = float(Decimal(str(old_acc.balance)) - old_amount)
+        new_acc = session.get(Account, new_account_id)
+        if new_acc and new_acc.backend_name == "Manuel":
+            new_acc.balance = float(Decimal(str(new_acc.balance)) + new_amount)
 
 
 def create_manual_transaction(

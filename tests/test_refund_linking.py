@@ -123,3 +123,22 @@ def test_refund_received_before_debit_bidirectional():
         assert mar_forecast["expected_variable_remaining"] == 130.0
         # In January: refund is attributed to March, so budget 200 - 0 = 200 remaining
         assert jan_forecast["expected_variable_remaining"] == 200.0
+
+
+def test_expense_category_change_syncs_linked_refunds():
+    save_manual_account("ACC_SYNC_CAT", "Courant", "courant", initial_balance=500.0)
+    exp_id = create_manual_transaction(
+        "ACC_SYNC_CAT", "2026-05-10", "PHARMACIE", -30.0, category="Divers", tr_type="Dépense variable"
+    )
+    ref_id = create_manual_transaction(
+        "ACC_SYNC_CAT", "2026-05-14", "CPAM", 20.0, category="Autre"
+    )
+
+    with TestClient(app) as client:
+        assert client.put(f"/api/transactions/{ref_id}/refund-link", json={"expense_id": exp_id}).status_code == 200
+        assert client.put(f"/api/transactions/{exp_id}", json={"category": "Santé"}).status_code == 200
+
+        txs = {t["id"]: t for t in client.get("/api/transactions").json()["transactions"]}
+        assert txs[exp_id]["category"] == "Santé"
+        assert txs[ref_id]["category"] == "Santé"
+        assert txs[ref_id]["type"] == "Dépense variable"

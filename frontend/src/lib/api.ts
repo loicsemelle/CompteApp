@@ -94,7 +94,16 @@ export const api = {
   }) => jsonRequest<{ status: string; message: string; id: string }>("/api/transactions", "POST", payload),
   updateTransaction: (
     id: string,
-    payload: { category?: string; note?: string; checked?: boolean; decalage?: boolean }
+    payload: {
+      label?: string;
+      date?: string;
+      amount?: number;
+      account_id?: string;
+      category?: string;
+      note?: string;
+      checked?: boolean;
+      decalage?: boolean;
+    }
   ) => jsonRequest(`/api/transactions/${encodeURIComponent(id)}`, "PUT", payload),
   deleteTransaction: (id: string) =>
     jsonRequest(`/api/transactions/${encodeURIComponent(id)}`, "DELETE"),

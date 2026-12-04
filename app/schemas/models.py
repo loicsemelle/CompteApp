@@ -56,6 +56,10 @@ class RulePayload(BaseModel):
 
 
 class TransactionUpdatePayload(BaseModel):
+    label: Optional[str] = None
+    date: Optional[str] = None
+    amount: Optional[float] = None
+    account_id: Optional[str] = None
     category: Optional[str] = None
     note: Optional[str] = None
     checked: Optional[bool] = None

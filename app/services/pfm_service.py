@@ -460,11 +460,12 @@ def apply_rule_to_existing(
 
     candidates = session.scalars(
         select(Transaction).where(
+            Transaction.refund_for_transaction_id.is_(None),
             or_(
                 Transaction.category.is_(None),
                 Transaction.category == "",
                 Transaction.category.in_(["Divers", "Autre"]),
-            )
+            ),
         )
     ).all()
 

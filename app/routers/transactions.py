@@ -88,9 +88,19 @@ def edit_transaction(
             note=payload.note,
             checked=payload.checked,
             decalage=payload.decalage,
+            label=payload.label,
+            date=payload.date,
+            amount=payload.amount,
+            account_id=payload.account_id,
         )
         db.commit()
         return {"status": "success", "message": "Transaction mise à jour."}
+    except LookupError as e:
+        db.rollback()
+        raise HTTPException(status_code=404, detail=str(e))
+    except ValueError as e:
+        db.rollback()
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=str(e))

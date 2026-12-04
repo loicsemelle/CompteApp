@@ -146,13 +146,29 @@ export function TransactionsView({
       payload,
     }: {
       id: string;
-      payload: { category?: string; note?: string; checked?: boolean; decalage?: boolean };
+      payload: {
+        label?: string;
+        date?: string;
+        amount?: number;
+        account_id?: string;
+        category?: string;
+        note?: string;
+        checked?: boolean;
+        decalage?: boolean;
+      };
       txLabel?: string;
+      showToast?: boolean;
     }) => api.updateTransaction(id, payload),
     onSuccess: (_res, vars) => {
       queryClient.invalidateQueries({ queryKey: ["transactions"] });
       queryClient.invalidateQueries({ queryKey: ["stats"] });
       queryClient.invalidateQueries({ queryKey: ["forecast"] });
+      queryClient.invalidateQueries({ queryKey: ["accounts"] });
+      queryClient.invalidateQueries({ queryKey: ["net-worth"] });
+
+      if (vars.showToast) {
+        toast.success("Transaction mise à jour");
+      }
 
       if (vars.payload.category && vars.txLabel) {
         const chosenCat = sortedCategories.find((c) => c.name === vars.payload.category);
@@ -432,6 +448,12 @@ export function TransactionsView({
                     >
                       <Select
                         value={t.category || ""}
+                        disabled={Boolean(t.refund_for_transaction_id)}
+                        title={
+                          t.refund_for_transaction_id
+                            ? "Catégorie héritée de la dépense associée"
+                            : undefined
+                        }
                         onChange={(e) =>
                           updateMutation.mutate({
                             id: t.id,
@@ -501,15 +523,24 @@ export function TransactionsView({
       {/* Drawer Détail, Tags & Split */}
       <TransactionDrawer
         tx={selectedTx}
+        accounts={accounts}
         categories={sortedCategories}
         allTags={tags}
         onClose={() => setSelectedTx(null)}
         onUpdate={(id, payload) => {
-          updateMutation.mutate({ id, payload });
+          updateMutation.mutate({ id, payload, showToast: true });
+          const nextAcc = payload.account_id
+            ? accounts.find((a) => a.id === payload.account_id)
+            : undefined;
           setSelectedTx((prev) =>
             prev && prev.id === id
               ? {
                   ...prev,
+                  label: payload.label ?? prev.label,
+                  date: payload.date ?? prev.date,
+                  amount: payload.amount ?? prev.amount,
+                  account_id: payload.account_id ?? prev.account_id,
+                  account_label: nextAcc ? nextAcc.label : prev.account_label,
                   note: payload.note ?? prev.note,
                   category: payload.category ?? prev.category,
                   decalage:
@@ -517,7 +548,6 @@ export function TransactionsView({
                 }
               : prev
           );
-          toast.success("Transaction mise à jour");
         }}
         onDelete={(id) => deleteMutation.mutate(id)}
         onSplitSuccess={() => {
@@ -564,6 +594,7 @@ export function TransactionsView({
 
 function TransactionDrawer({
   tx,
+  accounts,
   categories,
   allTags,
   onClose,
@@ -574,12 +605,21 @@ function TransactionDrawer({
   onRefundLinked,
 }: {
   tx: Transaction | null;
+  accounts: Account[];
   categories: Category[];
   allTags: Tag[];
   onClose: () => void;
   onUpdate: (
     id: string,
-    payload: { category?: string; note?: string; decalage?: boolean }
+    payload: {
+      label?: string;
+      date?: string;
+      amount?: number;
+      account_id?: string;
+      category?: string;
+      note?: string;
+      decalage?: boolean;
+    }
   ) => void;
   onDelete: (id: string) => void;
   onSplitSuccess: () => void;
@@ -587,6 +627,11 @@ function TransactionDrawer({
   onRefundLinked: () => void;
 }) {
   const queryClient = useQueryClient();
+  const [label, setLabel] = React.useState("");
+  const [date, setDate] = React.useState("");
+  const [amount, setAmount] = React.useState("");
+  const [accountId, setAccountId] = React.useState("");
+  const [category, setCategory] = React.useState("");
   const [note, setNote] = React.useState("");
   const [decalage, setDecalage] = React.useState(false);
   const [splitMode, setSplitMode] = React.useState(false);
@@ -597,6 +642,11 @@ function TransactionDrawer({
 
   React.useEffect(() => {
     if (!tx) return;
+    setLabel(tx.label);
+    setDate(tx.date);
+    setAmount(String(tx.amount));
+    setAccountId(tx.account_id);
+    setCategory(tx.category || "");
     setNote(tx.note || "");
     setDecalage(Boolean(tx.decalage));
     setSplitMode(false);
@@ -750,6 +800,76 @@ function TransactionDrawer({
             </div>
 
             <div>
+              <label className="mb-1.5 block text-xs font-medium text-slate-700">Libellé</label>
+              <Input
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="Libellé de l'opération…"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-700">Date</label>
+                <Input
+                  type="date"
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-700">Montant (€)</label>
+                <Input
+                  type="number"
+                  step="0.01"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-700">Compte</label>
+                <Select
+                  value={accountId}
+                  onChange={(e) => setAccountId(e.target.value)}
+                >
+                  {accounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {shortAccountName(a.label)}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-slate-700">Catégorie</label>
+                <Select
+                  value={category}
+                  disabled={Boolean(tx.refund_for_transaction_id)}
+                  title={
+                    tx.refund_for_transaction_id
+                      ? "Catégorie héritée de la dépense associée"
+                      : undefined
+                  }
+                  onChange={(e) => setCategory(e.target.value)}
+                >
+                  {!category && <option value="">À classer…</option>}
+                  {categories.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
+                {tx.refund_for_transaction_id && (
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Héritée de la dépense associée
+                  </p>
+                )}
+              </div>
+            </div>
+
+            <div>
               <label className="mb-1.5 block text-xs font-medium text-slate-700">Note</label>
               <Input
                 value={note}
@@ -771,7 +891,23 @@ function TransactionDrawer({
             <div className="flex gap-2">
               <Button
                 className="flex-1"
-                onClick={() => onUpdate(tx.id, { note, decalage })}
+                disabled={
+                  !label.trim() ||
+                  !date ||
+                  amount.trim() === "" ||
+                  Number.isNaN(Number(amount))
+                }
+                onClick={() =>
+                  onUpdate(tx.id, {
+                    label: label.trim(),
+                    date,
+                    amount: Number(amount),
+                    account_id: accountId,
+                    category: tx.refund_for_transaction_id ? undefined : category || undefined,
+                    note,
+                    decalage,
+                  })
+                }
               >
                 Enregistrer
               </Button>
