@@ -6,6 +6,7 @@ from app.models.entities import (
     CategorizationRule,
     Category,
     LoanDetail,
+    LoanInstallmentLink,
     MonthlyBudget,
     MonthlySavingsRate,
     SavingsRate,
@@ -32,4 +33,5 @@ __all__ = [
     "SavingsRate",
     "MonthlySavingsRate",
     "LoanDetail",
+    "LoanInstallmentLink",
 ]

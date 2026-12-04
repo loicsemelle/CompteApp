@@ -222,3 +222,22 @@ export interface SavingsRateItem {
   account_type: string;
   rate: number;
 }
+
+export interface LoanPaymentLink {
+  month_index: number;
+  transaction_id: string;
+  date: string;
+  label: string;
+  amount: number;
+  category: string | null;
+  account_label: string;
+}
+
+export interface LoanPaymentCandidate {
+  id: string;
+  date: string;
+  label: string;
+  amount: number;
+  category: string | null;
+  account_label: string;
+}

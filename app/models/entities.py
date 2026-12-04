@@ -164,6 +164,26 @@ class LoanDetail(Base):
     )
 
 
+class LoanInstallmentLink(Base):
+    __tablename__ = "loan_installment_links"
+    __table_args__ = (
+        PrimaryKeyConstraint("loan_id", "month_index"),
+        Index("ix_loan_installment_links_tx", "transaction_id"),
+    )
+
+    loan_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("loan_details.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    month_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    transaction_id: Mapped[str] = mapped_column(
+        String,
+        ForeignKey("transactions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+
 class Tag(Base):
     __tablename__ = "tags"
 

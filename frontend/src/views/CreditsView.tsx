@@ -1,8 +1,8 @@
 import * as React from "react";
-import { Link2, Pencil, Plus, Trash2 } from "lucide-react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Check, Link2, Pencil, Plus, Trash2, Wand2, X } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import type { Account, Loan, StatsResponse } from "@/types/api";
+import type { Account, Loan, LoanPaymentLink, StatsResponse } from "@/types/api";
 import { api } from "@/lib/api";
 import { formatCurrency, formatDate, formatPercent, shortAccountName } from "@/lib/format";
 import { Badge } from "@/components/ui/Badge";
@@ -102,6 +102,7 @@ export function CreditsView({ stats }: { stats?: StatsResponse }) {
     loan: Loan | null;
     prefillAccount: Account | null;
   }>({ open: false, loan: null, prefillAccount: null });
+  const [linkingRow, setLinkingRow] = React.useState<AmortRow | null>(null);
 
   React.useEffect(() => {
     if (items.length > 0 && !items.some((i) => i.key === selectedKey)) {
@@ -121,6 +122,41 @@ export function CreditsView({ stats }: { stats?: StatsResponse }) {
   const selectedItem = items.find((i) => i.key === selectedKey) ?? null;
   const selectedLoan = selectedItem?.loan ?? null;
   const syncedAccount = selectedItem?.account ?? null;
+
+  const { data: paymentLinks = [] } = useQuery({
+    queryKey: ["loan-payments", selectedLoan?.id],
+    queryFn: () => api.getLoanPayments(selectedLoan!.id),
+    enabled: Boolean(selectedLoan),
+  });
+
+  const paymentLinksMap = React.useMemo(() => {
+    const map = new Map<number, LoanPaymentLink>();
+    paymentLinks.forEach((p) => map.set(p.month_index, p));
+    return map;
+  }, [paymentLinks]);
+
+  const autoMatchMutation = useMutation({
+    mutationFn: (loanId: number) => api.autoMatchLoanPayments(loanId),
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["loan-payments", selectedLoan?.id] });
+      toast.success(
+        res.matched_count > 0
+          ? `${res.matched_count} échéance(s) associée(s)`
+          : "Aucune nouvelle échéance à associer"
+      );
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  const unlinkPaymentMutation = useMutation({
+    mutationFn: ({ loanId, monthIndex }: { loanId: number; monthIndex: number }) =>
+      api.linkLoanPayment(loanId, monthIndex, null),
+    onSuccess: () => {
+      toast.success("Transaction dissociée");
+      queryClient.invalidateQueries({ queryKey: ["loan-payments", selectedLoan?.id] });
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
 
   const schedule = React.useMemo(
     () => (selectedLoan ? computeSchedule(selectedLoan) : []),
@@ -309,7 +345,20 @@ export function CreditsView({ stats }: { stats?: StatsResponse }) {
 
               <Card className="overflow-hidden">
                 <CardHeader>
-                  <CardTitle>Tableau d&apos;amortissement</CardTitle>
+                  <div className="flex items-center gap-2">
+                    <CardTitle>Tableau d&apos;amortissement</CardTitle>
+                    {paymentLinks.length > 0 && (
+                      <Badge variant="success">{paymentLinks.length} liée(s)</Badge>
+                    )}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={autoMatchMutation.isPending}
+                    onClick={() => autoMatchMutation.mutate(selectedLoan.id)}
+                  >
+                    <Wand2 className="h-3.5 w-3.5" /> Associer auto
+                  </Button>
                 </CardHeader>
                 <div className="max-h-96 overflow-y-auto">
                   <table className="w-full text-left text-xs">
@@ -321,29 +370,70 @@ export function CreditsView({ stats }: { stats?: StatsResponse }) {
                         <th className="px-4 py-2.5 text-right">Intérêts</th>
                         <th className="px-4 py-2.5 text-right">Mensualité</th>
                         <th className="px-4 py-2.5 text-right">Restant dû</th>
+                        <th className="px-4 py-2.5">Transaction</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {schedule.map((row) => (
-                        <tr key={row.monthIndex} className="hover:bg-slate-50/60">
-                          <td className="px-4 py-2 text-slate-500 tabular-nums">
-                            {row.monthIndex}
-                          </td>
-                          <td className="px-4 py-2 tabular-nums">{formatDate(row.date)}</td>
-                          <td className="px-4 py-2 text-right tabular-nums">
-                            {formatCurrency(row.principal)}
-                          </td>
-                          <td className="px-4 py-2 text-right text-slate-500 tabular-nums">
-                            {formatCurrency(row.interest)}
-                          </td>
-                          <td className="px-4 py-2 text-right font-medium tabular-nums">
-                            {formatCurrency(row.payment)}
-                          </td>
-                          <td className="px-4 py-2 text-right font-semibold tabular-nums">
-                            {formatCurrency(row.remaining)}
-                          </td>
-                        </tr>
-                      ))}
+                      {schedule.map((row) => {
+                        const link = paymentLinksMap.get(row.monthIndex);
+                        return (
+                          <tr key={row.monthIndex} className="hover:bg-slate-50/60">
+                            <td className="px-4 py-2 text-slate-500 tabular-nums">
+                              {row.monthIndex}
+                            </td>
+                            <td className="px-4 py-2 tabular-nums">{formatDate(row.date)}</td>
+                            <td className="px-4 py-2 text-right tabular-nums">
+                              {formatCurrency(row.principal)}
+                            </td>
+                            <td className="px-4 py-2 text-right text-slate-500 tabular-nums">
+                              {formatCurrency(row.interest)}
+                            </td>
+                            <td className="px-4 py-2 text-right font-medium tabular-nums">
+                              {formatCurrency(row.payment)}
+                            </td>
+                            <td className="px-4 py-2 text-right font-semibold tabular-nums">
+                              {formatCurrency(row.remaining)}
+                            </td>
+                            <td className="px-4 py-2">
+                              {link ? (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setLinkingRow(row)}
+                                    title={`${link.label} (${formatDate(link.date)} • ${formatCurrency(link.amount)})`}
+                                    className="inline-flex max-w-[180px] items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 hover:bg-emerald-100"
+                                  >
+                                    <Check className="h-3 w-3 shrink-0" />
+                                    <span className="truncate">{link.label}</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    title="Dissocier"
+                                    disabled={unlinkPaymentMutation.isPending}
+                                    onClick={() =>
+                                      unlinkPaymentMutation.mutate({
+                                        loanId: selectedLoan.id,
+                                        monthIndex: row.monthIndex,
+                                      })
+                                    }
+                                    className="rounded p-0.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setLinkingRow(row)}
+                                  className="text-xs font-medium text-blue-600 hover:underline"
+                                >
+                                  Lier
+                                </button>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -394,6 +484,16 @@ export function CreditsView({ stats }: { stats?: StatsResponse }) {
         loanAccounts={loanAccounts}
         onClose={() => setDialogState({ open: false, loan: null, prefillAccount: null })}
       />
+
+      {selectedLoan && linkingRow && (
+        <LinkLoanPaymentDialog
+          open={Boolean(linkingRow)}
+          loan={selectedLoan}
+          row={linkingRow}
+          currentLink={paymentLinksMap.get(linkingRow.monthIndex) ?? null}
+          onClose={() => setLinkingRow(null)}
+        />
+      )}
     </div>
   );
 }
@@ -580,6 +680,127 @@ function LoanDialog({
           </Button>
         </div>
       </form>
+    </Dialog>
+  );
+}
+
+function LinkLoanPaymentDialog({
+  open,
+  loan,
+  row,
+  currentLink,
+  onClose,
+}: {
+  open: boolean;
+  loan: Loan;
+  row: AmortRow;
+  currentLink: LoanPaymentLink | null;
+  onClose: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [search, setSearch] = React.useState("");
+
+  React.useEffect(() => {
+    setSearch("");
+  }, [row.monthIndex, loan.id]);
+
+  const { data: candidates = [], isLoading } = useQuery({
+    queryKey: ["loan-payment-candidates", loan.id, row.monthIndex, row.date, search],
+    queryFn: () =>
+      api.getLoanPaymentCandidates(loan.id, row.monthIndex, row.date, search || undefined),
+    enabled: open,
+  });
+
+  const linkMutation = useMutation({
+    mutationFn: (transactionId: string | null) =>
+      api.linkLoanPayment(loan.id, row.monthIndex, transactionId),
+    onSuccess: (_res, transactionId) => {
+      toast.success(transactionId ? "Échéance associée" : "Échéance dissociée");
+      queryClient.invalidateQueries({ queryKey: ["loan-payments", loan.id] });
+      onClose();
+    },
+    onError: (err: Error) => toast.error(err.message),
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={`Échéance #${row.monthIndex} • ${formatDate(row.date)}`}
+    >
+      <div className="space-y-4">
+        <p className="text-xs text-slate-500">
+          Mensualité prévue :{" "}
+          <strong className="text-slate-800 tabular-nums">{formatCurrency(row.payment)}</strong>
+        </p>
+
+        {currentLink && (
+          <div className="space-y-2 rounded-lg border border-emerald-200 bg-emerald-50/50 p-3 text-xs">
+            <p className="font-semibold text-emerald-800">Transaction actuellement associée :</p>
+            <p className="break-words font-medium leading-snug text-slate-900">
+              {currentLink.label}
+            </p>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-600">
+                {formatDate(currentLink.date)} • {shortAccountName(currentLink.account_label)}
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="whitespace-nowrap font-semibold text-slate-900 tabular-nums">
+                  {formatCurrency(currentLink.amount)}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={linkMutation.isPending}
+                  onClick={() => linkMutation.mutate(null)}
+                >
+                  Dissocier
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <Input
+            placeholder="Rechercher une transaction…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="h-8 text-xs"
+          />
+          {isLoading ? (
+            <p className="text-xs text-slate-400">Recherche des transactions…</p>
+          ) : candidates.length === 0 ? (
+            <p className="text-xs text-slate-400">Aucune transaction correspondante trouvée.</p>
+          ) : (
+            <div className="max-h-64 divide-y divide-slate-200/70 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+              {candidates.map((c) => (
+                <div key={c.id} className="px-3 py-2 text-xs">
+                  <p className="break-words font-medium leading-snug text-slate-900">{c.label}</p>
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <span className="min-w-0 text-[11px] text-slate-500">
+                      {formatDate(c.date)} • {shortAccountName(c.account_label)}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="whitespace-nowrap font-semibold text-slate-800 tabular-nums">
+                        {formatCurrency(c.amount)}
+                      </span>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={linkMutation.isPending}
+                        onClick={() => linkMutation.mutate(c.id)}
+                      >
+                        Associer
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
     </Dialog>
   );
 }

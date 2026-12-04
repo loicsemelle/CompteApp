@@ -6,6 +6,8 @@ import type {
   DetectTransfersResponse,
   ForecastResponse,
   Loan,
+  LoanPaymentCandidate,
+  LoanPaymentLink,
   NetWorthPoint,
   RefundCandidate,
   Rule,
@@ -157,6 +159,33 @@ export const api = {
   saveLoan: (payload: Omit<Loan, "id"> & { id?: number | null }) =>
     jsonRequest("/api/loans", "POST", payload),
   deleteLoan: (id: number) => jsonRequest(`/api/loans/${id}`, "DELETE"),
+  getLoanPayments: (loanId: number) =>
+    request<LoanPaymentLink[]>(`/api/loans/${loanId}/payments`),
+  linkLoanPayment: (loanId: number, monthIndex: number, transactionId: string | null) =>
+    jsonRequest<{ status: string; loan_id: number; month_index: number; transaction_id?: string }>(
+      `/api/loans/${loanId}/payments/${monthIndex}`,
+      "PUT",
+      { transaction_id: transactionId }
+    ),
+  getLoanPaymentCandidates: (
+    loanId: number,
+    monthIndex: number,
+    targetDate?: string,
+    search?: string
+  ) => {
+    const qs = new URLSearchParams({ month_index: String(monthIndex) });
+    if (targetDate) qs.set("target_date", targetDate);
+    if (search) qs.set("search", search);
+    return request<LoanPaymentCandidate[]>(
+      `/api/loans/${loanId}/payment-candidates?${qs.toString()}`
+    );
+  },
+  autoMatchLoanPayments: (loanId: number) =>
+    jsonRequest<{ matched_count: number; links: LoanPaymentLink[] }>(
+      `/api/loans/${loanId}/auto-match-payments`,
+      "POST",
+      {}
+    ),
 
   getBackends: () => request<Backend[]>("/api/backends"),
   saveBackend: (payload: {
