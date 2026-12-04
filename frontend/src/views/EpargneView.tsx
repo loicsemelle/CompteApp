@@ -4,23 +4,12 @@ import { toast } from "sonner";
 import type { StatsResponse } from "@/types/api";
 import { api } from "@/lib/api";
 import { formatCurrency, formatPercent, shortAccountName } from "@/lib/format";
-import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/Card";
-import { Input } from "@/components/ui/Input";
 
 export function EpargneView({ stats, year }: { stats?: StatsResponse; year: number }) {
   const queryClient = useQueryClient();
   const [selectedLivretId, setSelectedLivretId] = React.useState<string>("");
-
-  const [ratesDraft, setRatesDraft] = React.useState<Record<string, string>>({});
-  React.useEffect(() => {
-    if (!stats?.savings_rates) return;
-    const next: Record<string, string> = {};
-    Object.entries(stats.savings_rates).forEach(([k, v]) => {
-      next[k] = String(v);
-    });
-    setRatesDraft(next);
-  }, [stats?.savings_rates]);
+  const [monthRates, setMonthRates] = React.useState<Record<number, string>>({});
 
   const livrets = stats?.savings_details ?? [];
   React.useEffect(() => {
@@ -28,21 +17,6 @@ export function EpargneView({ stats, year }: { stats?: StatsResponse; year: numb
       setSelectedLivretId(livrets[0].account_id);
     }
   }, [livrets, selectedLivretId]);
-
-  const saveRateMutation = useMutation({
-    mutationFn: async () => {
-      await Promise.all(
-        Object.entries(ratesDraft).map(([accType, val]) =>
-          api.saveSavingsRate(accType, Number(val) || 0)
-        )
-      );
-    },
-    onSuccess: () => {
-      toast.success("Taux de référence enregistrés");
-      queryClient.invalidateQueries({ queryKey: ["stats"] });
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
 
   const saveMonthlyRateMutation = useMutation({
     mutationFn: (payload: { account_id: string; month: number; rate: number }) =>
@@ -57,37 +31,20 @@ export function EpargneView({ stats, year }: { stats?: StatsResponse; year: numb
   const selectedLivret = livrets.find((l) => l.account_id === selectedLivretId);
   const totalInterestAll = livrets.reduce((acc, l) => acc + l.total_interest, 0);
 
+  React.useEffect(() => {
+    if (!selectedLivret) {
+      setMonthRates({});
+      return;
+    }
+    const next: Record<number, string> = {};
+    selectedLivret.months.forEach((m) => {
+      next[m.month] = String(m.rate);
+    });
+    setMonthRates(next);
+  }, [selectedLivret?.account_id, year, selectedLivret?.months]);
+
   return (
     <div className="space-y-6">
-      {/* Taux de référence */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Taux de référence des livrets</CardTitle>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => saveRateMutation.mutate()}
-            disabled={saveRateMutation.isPending}
-          >
-            Enregistrer les taux
-          </Button>
-        </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-3">
-          {["Livret A", "LDD", "LEP"].map((type) => (
-            <div key={type}>
-              <label className="mb-1 block text-xs font-medium text-slate-600">{type} (%)</label>
-              <Input
-                type="number"
-                step="0.05"
-                value={ratesDraft[type] ?? "3"}
-                onChange={(e) => setRatesDraft((prev) => ({ ...prev, [type]: e.target.value }))}
-                className="tabular-nums"
-              />
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-
       {/* Liste des livrets */}
       <div className="grid gap-6 lg:grid-cols-3">
         <Card>
@@ -155,7 +112,10 @@ export function EpargneView({ stats, year }: { stats?: StatsResponse; year: numb
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {selectedLivret.months.map((m) => (
-                    <tr key={m.month} className="hover:bg-slate-50/60">
+                    <tr
+                      key={`${selectedLivret.account_id}-${year}-${m.month}`}
+                      className="hover:bg-slate-50/60"
+                    >
                       <td className="px-5 py-2.5 font-medium text-slate-900">{m.month_name}</td>
                       <td className="px-5 py-2.5 text-right tabular-nums">
                         {formatCurrency(m.balance)}
@@ -163,8 +123,16 @@ export function EpargneView({ stats, year }: { stats?: StatsResponse; year: numb
                       <td className="px-5 py-2.5 text-right">
                         <input
                           type="number"
-                          step="0.1"
-                          defaultValue={m.rate}
+                          step="0.05"
+                          value={monthRates[m.month] ?? String(m.rate)}
+                          onChange={(e) =>
+                            setMonthRates((prev) => ({ ...prev, [m.month]: e.target.value }))
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.currentTarget.blur();
+                            }
+                          }}
                           onBlur={(e) => {
                             const val = Number(e.target.value);
                             if (!Number.isNaN(val) && val !== m.rate) {
