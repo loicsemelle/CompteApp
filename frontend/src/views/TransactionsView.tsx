@@ -719,6 +719,17 @@ function TransactionDrawer({
 
   const partsSum = parts.reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
   const sumMatches = Math.abs(partsSum - tx.amount) < 0.01;
+  const sumWithoutLast = parts
+    .slice(0, -1)
+    .reduce((acc, p) => acc + (Number(p.amount) || 0), 0);
+  const remainingForLast = Number((tx.amount - sumWithoutLast).toFixed(2));
+  const applyRemainingToLast = () => {
+    if (parts.length === 0) return;
+    const next = [...parts];
+    const lastIdx = next.length - 1;
+    next[lastIdx] = { ...next[lastIdx], amount: remainingForLast.toFixed(2) };
+    setParts(next);
+  };
   const activeTagIds = new Set((tx.tags ?? []).map((t) => t.id));
 
   return (
@@ -948,15 +959,26 @@ function TransactionDrawer({
                 <div key={idx} className="space-y-2 rounded-lg border border-slate-200 p-3">
                   <div className="flex items-center justify-between text-xs font-medium text-slate-500">
                     <span>Part {idx + 1}</span>
-                    {parts.length > 2 && (
-                      <button
-                        type="button"
-                        className="text-rose-600"
-                        onClick={() => setParts(parts.filter((_, i) => i !== idx))}
-                      >
-                        Retirer
-                      </button>
-                    )}
+                    <div className="flex items-center gap-3">
+                      {idx === parts.length - 1 && !sumMatches && (
+                        <button
+                          type="button"
+                          onClick={applyRemainingToLast}
+                          className="text-blue-600 hover:text-blue-700 hover:underline"
+                        >
+                          Appliquer le reste ({formatCurrency(remainingForLast)})
+                        </button>
+                      )}
+                      {parts.length > 2 && (
+                        <button
+                          type="button"
+                          className="text-rose-600"
+                          onClick={() => setParts(parts.filter((_, i) => i !== idx))}
+                        >
+                          Retirer
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <Input
@@ -1015,7 +1037,21 @@ function TransactionDrawer({
                 sumMatches ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"
               }`}
             >
-              Total des parts : {formatCurrency(partsSum)} / {formatCurrency(tx.amount)}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Total des parts : {formatCurrency(partsSum)} / {formatCurrency(tx.amount)}
+                  {!sumMatches && ` • Reste : ${formatCurrency(tx.amount - partsSum)}`}
+                </span>
+                {!sumMatches && (
+                  <button
+                    type="button"
+                    onClick={applyRemainingToLast}
+                    className="rounded bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-800 hover:bg-rose-200"
+                  >
+                    Appliquer à la dernière part
+                  </button>
+                )}
+              </div>
             </div>
 
             <Button
@@ -1097,29 +1133,28 @@ function RefundLinkerSection({
           ) : candidates.length === 0 ? (
             <p className="text-xs text-slate-400">Aucune dépense correspondante trouvée.</p>
           ) : (
-            <div className="max-h-40 divide-y divide-slate-200/70 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+            <div className="max-h-60 divide-y divide-slate-200/70 overflow-y-auto rounded-lg border border-slate-200 bg-white">
               {candidates.map((c) => (
-                <div
-                  key={c.id}
-                  className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-medium text-slate-900">{c.label}</p>
-                    <p className="truncate text-[11px] text-slate-500">
-                      {formatDate(c.date)} • {c.category || "Sans cat."} •{" "}
-                      <span className="font-semibold text-slate-700 tabular-nums">
+                <div key={c.id} className="px-2.5 py-2 text-xs">
+                  <p className="break-words font-medium leading-snug text-slate-900">{c.label}</p>
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    <span className="min-w-0 text-[11px] text-slate-500">
+                      {formatDate(c.date)} • {c.category || "Sans cat."}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="whitespace-nowrap font-semibold text-slate-700 tabular-nums">
                         {formatCurrency(c.amount)}
                       </span>
-                    </p>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={linkMutation.isPending}
+                        onClick={() => linkMutation.mutate(c.id)}
+                      >
+                        Associer
+                      </Button>
+                    </div>
                   </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={linkMutation.isPending}
-                    onClick={() => linkMutation.mutate(c.id)}
-                  >
-                    Associer
-                  </Button>
                 </div>
               ))}
             </div>
@@ -1179,27 +1214,24 @@ function ExpenseRefundsSection({
       {linked.length > 0 && (
         <div className="divide-y divide-emerald-200/60 rounded-lg border border-emerald-200 bg-white">
           {linked.map((ref) => (
-            <div
-              key={ref.id}
-              className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium text-slate-900">{ref.label}</p>
-                <p className="truncate text-[11px] text-slate-500">
-                  {formatDate(ref.date)} •{" "}
-                  <span className="font-semibold text-emerald-700 tabular-nums">
+            <div key={ref.id} className="px-2.5 py-2 text-xs">
+              <p className="break-words font-medium leading-snug text-slate-900">{ref.label}</p>
+              <div className="mt-1.5 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-500">{formatDate(ref.date)}</span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="whitespace-nowrap font-semibold text-emerald-700 tabular-nums">
                     {formatCurrency(ref.amount, true)}
                   </span>
-                </p>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={linkMutation.isPending}
+                    onClick={() => linkMutation.mutate({ refundId: ref.id, expenseId: null })}
+                  >
+                    Dissocier
+                  </Button>
+                </div>
               </div>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={linkMutation.isPending}
-                onClick={() => linkMutation.mutate({ refundId: ref.id, expenseId: null })}
-              >
-                Dissocier
-              </Button>
             </div>
           ))}
         </div>
@@ -1217,29 +1249,28 @@ function ExpenseRefundsSection({
         ) : candidates.length === 0 ? (
           <p className="text-xs text-slate-400">Aucun remboursement non associé trouvé.</p>
         ) : (
-          <div className="max-h-40 divide-y divide-slate-200/70 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+          <div className="max-h-60 divide-y divide-slate-200/70 overflow-y-auto rounded-lg border border-slate-200 bg-white">
             {candidates.map((c) => (
-              <div
-                key={c.id}
-                className="flex items-center justify-between gap-2 px-2.5 py-2 text-xs"
-              >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate font-medium text-slate-900">{c.label}</p>
-                  <p className="truncate text-[11px] text-slate-500">
-                    {formatDate(c.date)} • {c.category || "Sans cat."} •{" "}
-                    <span className="font-semibold text-emerald-700 tabular-nums">
+              <div key={c.id} className="px-2.5 py-2 text-xs">
+                <p className="break-words font-medium leading-snug text-slate-900">{c.label}</p>
+                <div className="mt-1.5 flex items-center justify-between gap-2">
+                  <span className="min-w-0 text-[11px] text-slate-500">
+                    {formatDate(c.date)} • {c.category || "Sans cat."}
+                  </span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="whitespace-nowrap font-semibold text-emerald-700 tabular-nums">
                       {formatCurrency(c.amount, true)}
                     </span>
-                  </p>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={linkMutation.isPending}
+                      onClick={() => linkMutation.mutate({ refundId: c.id, expenseId: tx.id })}
+                    >
+                      Associer
+                    </Button>
+                  </div>
                 </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={linkMutation.isPending}
-                  onClick={() => linkMutation.mutate({ refundId: c.id, expenseId: tx.id })}
-                >
-                  Associer
-                </Button>
               </div>
             ))}
           </div>
