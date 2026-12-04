@@ -74,3 +74,28 @@ def test_auth_totp_2fa_and_rate_limiting(monkeypatch):
         blocked = client.post("/api/auth/login", json={"password": "Secret123", "totp_code": valid_code})
         assert blocked.status_code == 429
         assert "Retry-After" in blocked.headers
+
+
+def test_readonly_api_key_allows_safe_get_only(monkeypatch):
+    monkeypatch.setenv("APP_AUTH_PASSWORD", "Secret123")
+    monkeypatch.setenv("APP_READONLY_API_KEY", "ro-secret-token-123")
+
+    with TestClient(app) as client:
+        assert client.get("/api/stats").status_code == 401
+        assert client.get("/api/stats", headers={"X-API-Key": "wrong"}).status_code == 401
+
+        headers = {"X-API-Key": "ro-secret-token-123"}
+        assert client.get("/api/stats", headers=headers).status_code == 200
+        assert client.get("/api/transactions", headers=headers).status_code == 200
+
+        # Write methods and sensitive endpoints stay blocked
+        assert (
+            client.post(
+                "/api/categories",
+                json={"name": "Test", "type": "Dépense variable", "monthly_budget": 10},
+                headers=headers,
+            ).status_code
+            == 401
+        )
+        assert client.get("/api/backends", headers=headers).status_code == 401
+        assert client.get("/api/backup/export", headers=headers).status_code == 401

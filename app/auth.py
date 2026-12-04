@@ -151,4 +151,11 @@ class LoginRateLimiter:
             self._failures.clear()
 
 
+def verify_readonly_api_key(provided_key: Optional[str]) -> bool:
+    expected = (get_settings().app_readonly_api_key or "").strip()
+    if not expected or not provided_key:
+        return False
+    return hmac.compare_digest(provided_key.strip(), expected)
+
+
 rate_limiter = LoginRateLimiter(max_attempts=5, window_seconds=900)

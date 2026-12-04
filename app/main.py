@@ -5,7 +5,12 @@ from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.auth import SESSION_COOKIE_NAME, is_auth_enabled, verify_session_token
+from app.auth import (
+    SESSION_COOKIE_NAME,
+    is_auth_enabled,
+    verify_readonly_api_key,
+    verify_session_token,
+)
 from app.config import get_settings
 from app.db import add_log, init_db
 from app.routers import (
@@ -40,6 +45,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(title="CompteApp - Gestion de Finances Personnelles", lifespan=lifespan)
 
 PUBLIC_AUTH_PATHS = {"/api/auth/status", "/api/auth/login", "/api/auth/logout"}
+READONLY_API_BLOCKED_PREFIXES = ("/api/backup", "/api/backends", "/api/settings")
 
 
 @app.middleware("http")
@@ -48,11 +54,19 @@ async def security_and_auth_middleware(request: Request, call_next):
     if path.startswith("/api/") and path not in PUBLIC_AUTH_PATHS and is_auth_enabled():
         token = request.cookies.get(SESSION_COOKIE_NAME)
         if not verify_session_token(token):
-            response = JSONResponse(status_code=401, content={"detail": "Authentification requise."})
-            response.headers["X-Content-Type-Options"] = "nosniff"
-            response.headers["X-Frame-Options"] = "DENY"
-            response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-            return response
+            is_valid_readonly = (
+                request.method == "GET"
+                and not any(path.startswith(p) for p in READONLY_API_BLOCKED_PREFIXES)
+                and verify_readonly_api_key(request.headers.get("X-API-Key"))
+            )
+            if not is_valid_readonly:
+                response = JSONResponse(
+                    status_code=401, content={"detail": "Authentification requise."}
+                )
+                response.headers["X-Content-Type-Options"] = "nosniff"
+                response.headers["X-Frame-Options"] = "DENY"
+                response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+                return response
 
     response = await call_next(request)
     response.headers["X-Content-Type-Options"] = "nosniff"
