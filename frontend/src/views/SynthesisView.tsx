@@ -13,6 +13,16 @@ const MAIN_SECTIONS: { type: CategoryType; label: string }[] = [
   { type: "Dépense variable", label: "Dépenses Variables" },
 ];
 
+const wholeEurFormatter = new Intl.NumberFormat("fr-FR", {
+  maximumFractionDigits: 0,
+});
+
+function formatWholeEur(value: number, showPlus = false): string {
+  const rounded = Math.round(value);
+  const formatted = `${wholeEurFormatter.format(rounded)} €`;
+  return showPlus && rounded > 0 ? `+${formatted}` : formatted;
+}
+
 function getBudgetStatusClass(val: number, budget: number, type: CategoryType): string {
   if (val === 0 || budget <= 0) return "";
   const v = Number(val.toFixed(2));
@@ -103,19 +113,19 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
       </div>
 
       <Card className="overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
+        <div>
+          <table className="w-full table-fixed border-collapse text-left text-[11px]">
             <thead className="border-b border-slate-200 bg-slate-50 text-slate-500">
               <tr>
-                <th className="sticky left-0 z-10 min-w-[190px] border-r border-slate-200 bg-slate-50 px-4 py-3 font-semibold">
+                <th className="w-[15%] border-r border-slate-200 bg-slate-50 px-2.5 py-2.5 font-semibold">
                   Catégorie
                 </th>
                 {MONTH_SHORT_FR.map((m) => (
-                  <th key={m} className="min-w-[84px] px-3 py-3 text-right font-medium">
+                  <th key={m} className="w-[6.3%] px-1 py-2.5 text-right font-medium">
                     {m}
                   </th>
                 ))}
-                <th className="sticky right-0 z-10 min-w-[105px] border-l border-slate-200 bg-slate-50 px-4 py-3 text-right font-semibold">
+                <th className="w-[9.4%] border-l border-slate-200 bg-slate-50 px-2 py-2.5 text-right font-semibold">
                   Total
                 </th>
               </tr>
@@ -131,7 +141,7 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
                     <tr className="bg-slate-100/80">
                       <td
                         colSpan={14}
-                        className="px-4 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-600"
+                        className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-600"
                       >
                         {label}
                       </td>
@@ -140,7 +150,10 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
                       let rowSum = 0;
                       return (
                         <tr key={cat.name} className="hover:bg-slate-50/70">
-                          <td className="sticky left-0 z-10 border-r border-slate-100 bg-white px-4 py-2 font-medium text-slate-900">
+                          <td
+                            title={cat.name}
+                            className="truncate border-r border-slate-100 bg-white px-2.5 py-1.5 font-medium text-slate-900"
+                          >
                             {cat.name}
                           </td>
                           {months.map((m) => {
@@ -158,6 +171,7 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
                             return (
                               <td
                                 key={m}
+                                title={val === 0 ? undefined : formatCurrency(val)}
                                 onClick={() => {
                                   if (mode !== "budget") return;
                                   const nextStr = window.prompt(
@@ -174,18 +188,21 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
                                     });
                                   }
                                 }}
-                                className={`px-3 py-2 text-right tabular-nums ${statusCls} ${
+                                className={`whitespace-nowrap px-1 py-1.5 text-right tabular-nums ${statusCls} ${
                                   mode === "budget"
                                     ? "cursor-pointer hover:bg-blue-50 hover:text-blue-700"
                                     : ""
                                 } ${val === 0 ? "text-slate-300" : statusCls ? "" : "text-slate-700"}`}
                               >
-                                {val === 0 ? "—" : formatCurrency(val)}
+                                {val === 0 ? "—" : formatWholeEur(val)}
                               </td>
                             );
                           })}
-                          <td className="sticky right-0 z-10 border-l border-slate-100 bg-white px-4 py-2 text-right font-semibold text-slate-900 tabular-nums">
-                            {formatCurrency(rowSum)}
+                          <td
+                            title={formatCurrency(rowSum)}
+                            className="whitespace-nowrap border-l border-slate-100 bg-white px-2 py-1.5 text-right font-semibold text-slate-900 tabular-nums"
+                          >
+                            {formatWholeEur(rowSum)}
                           </td>
                         </tr>
                       );
@@ -193,7 +210,7 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
 
                     {/* Group subtotal */}
                     <tr className="bg-slate-50/90 font-semibold">
-                      <td className="sticky left-0 z-10 border-r border-slate-200 bg-slate-50 px-4 py-2 text-slate-800">
+                      <td className="truncate border-r border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-800">
                         Total {label}
                       </td>
                       {secVals.map((v, i) => {
@@ -204,16 +221,20 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
                         return (
                           <td
                             key={i}
-                            className={`px-3 py-2 text-right tabular-nums ${statusCls} ${
+                            title={v === 0 ? undefined : formatCurrency(v)}
+                            className={`whitespace-nowrap px-1 py-1.5 text-right tabular-nums ${statusCls} ${
                               v === 0 ? "text-slate-300" : statusCls ? "" : "text-slate-800"
                             }`}
                           >
-                            {v === 0 ? "—" : formatCurrency(v)}
+                            {v === 0 ? "—" : formatWholeEur(v)}
                           </td>
                         );
                       })}
-                      <td className="sticky right-0 z-10 border-l border-slate-200 bg-slate-50 px-4 py-2 text-right text-slate-900 tabular-nums">
-                        {formatCurrency(secTotal)}
+                      <td
+                        title={formatCurrency(secTotal)}
+                        className="whitespace-nowrap border-l border-slate-200 bg-slate-50 px-2 py-1.5 text-right text-slate-900 tabular-nums"
+                      >
+                        {formatWholeEur(secTotal)}
                       </td>
                     </tr>
                   </React.Fragment>
@@ -224,7 +245,7 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
               <tr className="bg-slate-200/70">
                 <td
                   colSpan={14}
-                  className="px-4 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-700"
+                  className="px-2.5 py-2 text-[10px] font-bold uppercase tracking-wider text-slate-700"
                 >
                   Synthèse Mensuelle
                 </td>
@@ -232,7 +253,7 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
 
               {/* Revenus */}
               <tr className="bg-white font-medium">
-                <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-4 py-2.5 text-slate-800">
+                <td className="truncate border-r border-slate-200 bg-white px-2.5 py-2 text-slate-800">
                   Revenus
                 </td>
                 {incomeMonthly.map((v, i) => {
@@ -241,19 +262,26 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
                       ? getBudgetStatusClass(v, incomeBudgets[i], "Revenu")
                       : "";
                   return (
-                    <td key={i} className={`px-3 py-2.5 text-right tabular-nums ${statusCls}`}>
-                      {formatCurrency(v)}
+                    <td
+                      key={i}
+                      title={formatCurrency(v)}
+                      className={`whitespace-nowrap px-1 py-2 text-right tabular-nums ${statusCls}`}
+                    >
+                      {formatWholeEur(v)}
                     </td>
                   );
                 })}
-                <td className="sticky right-0 z-10 border-l border-slate-200 bg-white px-4 py-2.5 text-right font-semibold text-slate-900 tabular-nums">
-                  {formatCurrency(incomeYearTotal)}
+                <td
+                  title={formatCurrency(incomeYearTotal)}
+                  className="whitespace-nowrap border-l border-slate-200 bg-white px-2 py-2 text-right font-semibold text-slate-900 tabular-nums"
+                >
+                  {formatWholeEur(incomeYearTotal)}
                 </td>
               </tr>
 
               {/* Dépenses */}
               <tr className="bg-white font-medium">
-                <td className="sticky left-0 z-10 border-r border-slate-200 bg-white px-4 py-2.5 text-slate-800">
+                <td className="truncate border-r border-slate-200 bg-white px-2.5 py-2 text-slate-800">
                   Dépenses (Fixes + Var.)
                 </td>
                 {expenseMonthly.map((v, i) => {
@@ -262,19 +290,26 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
                       ? getBudgetStatusClass(v, expenseBudgets[i], "Dépense variable")
                       : "";
                   return (
-                    <td key={i} className={`px-3 py-2.5 text-right tabular-nums ${statusCls}`}>
-                      {formatCurrency(v)}
+                    <td
+                      key={i}
+                      title={formatCurrency(v)}
+                      className={`whitespace-nowrap px-1 py-2 text-right tabular-nums ${statusCls}`}
+                    >
+                      {formatWholeEur(v)}
                     </td>
                   );
                 })}
-                <td className="sticky right-0 z-10 border-l border-slate-200 bg-white px-4 py-2.5 text-right font-semibold text-slate-900 tabular-nums">
-                  {formatCurrency(expenseYearTotal)}
+                <td
+                  title={formatCurrency(expenseYearTotal)}
+                  className="whitespace-nowrap border-l border-slate-200 bg-white px-2 py-2 text-right font-semibold text-slate-900 tabular-nums"
+                >
+                  {formatWholeEur(expenseYearTotal)}
                 </td>
               </tr>
 
               {/* Reste à vivre (Solde) */}
               <tr className="font-semibold">
-                <td className="sticky left-0 z-10 border-r border-slate-200 bg-slate-50 px-4 py-2.5 text-slate-900">
+                <td className="truncate border-r border-slate-200 bg-slate-50 px-2.5 py-2 text-slate-900">
                   Reste à vivre (Solde)
                 </td>
                 {months.map((_, i) => {
@@ -282,30 +317,32 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
                   return (
                     <td
                       key={i}
-                      className={`px-3 py-2.5 text-right tabular-nums ${
+                      title={formatCurrency(net, true)}
+                      className={`whitespace-nowrap px-1 py-2 text-right tabular-nums ${
                         net >= 0
                           ? "bg-emerald-50/70 text-emerald-700"
                           : "bg-rose-50/70 text-rose-700"
                       }`}
                     >
-                      {formatCurrency(net, true)}
+                      {formatWholeEur(net, true)}
                     </td>
                   );
                 })}
                 <td
-                  className={`sticky right-0 z-10 border-l border-slate-200 px-4 py-2.5 text-right tabular-nums ${
+                  title={formatCurrency(netYearTotal, true)}
+                  className={`whitespace-nowrap border-l border-slate-200 px-2 py-2 text-right tabular-nums ${
                     netYearTotal >= 0
                       ? "bg-emerald-50 text-emerald-700"
                       : "bg-rose-50 text-rose-700"
                   }`}
                 >
-                  {formatCurrency(netYearTotal, true)}
+                  {formatWholeEur(netYearTotal, true)}
                 </td>
               </tr>
 
               {/* Taux d'Épargne */}
               <tr className="bg-slate-50/70 font-semibold">
-                <td className="sticky left-0 z-10 border-r border-slate-200 bg-slate-50 px-4 py-2.5 text-slate-900">
+                <td className="truncate border-r border-slate-200 bg-slate-50 px-2.5 py-2 text-slate-900">
                   Taux d&apos;Épargne
                 </td>
                 {months.map((_, i) => {
@@ -315,7 +352,7 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
                   return (
                     <td
                       key={i}
-                      className={`px-3 py-2.5 text-right tabular-nums ${
+                      className={`whitespace-nowrap px-1 py-2 text-right tabular-nums ${
                         rate === null
                           ? "text-slate-300"
                           : rate > 0
@@ -329,23 +366,30 @@ export function SynthesisView({ stats, year }: { stats?: StatsResponse; year: nu
                     </td>
                   );
                 })}
-                <td className="sticky right-0 z-10 border-l border-slate-200 bg-slate-50 px-4 py-2.5 text-right text-slate-900 tabular-nums">
+                <td className="whitespace-nowrap border-l border-slate-200 bg-slate-50 px-2 py-2 text-right text-slate-900 tabular-nums">
                   {overallRate} %
                 </td>
               </tr>
 
               {/* dont Virements internes */}
               <tr className="bg-white text-slate-500">
-                <td className="sticky left-0 z-10 border-r border-slate-100 bg-white px-4 py-2 text-slate-500">
+                <td className="truncate border-r border-slate-100 bg-white px-2.5 py-1.5 text-slate-500">
                   dont Virements internes
                 </td>
                 {transferMonthly.map((v, i) => (
-                  <td key={i} className="px-3 py-2 text-right tabular-nums">
-                    {v === 0 ? "—" : formatCurrency(v)}
+                  <td
+                    key={i}
+                    title={v === 0 ? undefined : formatCurrency(v)}
+                    className="whitespace-nowrap px-1 py-1.5 text-right tabular-nums"
+                  >
+                    {v === 0 ? "—" : formatWholeEur(v)}
                   </td>
                 ))}
-                <td className="sticky right-0 z-10 border-l border-slate-100 bg-white px-4 py-2 text-right font-medium text-slate-600 tabular-nums">
-                  {formatCurrency(transferYearTotal)}
+                <td
+                  title={formatCurrency(transferYearTotal)}
+                  className="whitespace-nowrap border-l border-slate-100 bg-white px-2 py-1.5 text-right font-medium text-slate-600 tabular-nums"
+                >
+                  {formatWholeEur(transferYearTotal)}
                 </td>
               </tr>
             </tbody>
