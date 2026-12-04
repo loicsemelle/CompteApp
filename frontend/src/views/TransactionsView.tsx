@@ -426,9 +426,11 @@ export function TransactionsView({
                     <td className="whitespace-nowrap px-4 py-2.5 text-xs text-slate-500 tabular-nums">
                       {formatDate(t.date)}
                     </td>
-                    <td className="max-w-xs px-4 py-2.5">
+                    <td className="px-4 py-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate font-medium text-slate-900">{t.label}</span>
+                        <span className="break-words font-medium leading-snug text-slate-900">
+                          {t.label}
+                        </span>
                         {t.decalage === 1 && <Badge variant="warning">M+1</Badge>}
                         {t.refund_for_transaction_id && (
                           <button
@@ -481,7 +483,7 @@ export function TransactionsView({
                         ))}
                       </div>
                       {t.note && (
-                        <p className="truncate text-xs text-slate-400">{t.note}</p>
+                        <p className="mt-0.5 break-words text-xs text-slate-400">{t.note}</p>
                       )}
                     </td>
                     <td className="px-4 py-2.5">
