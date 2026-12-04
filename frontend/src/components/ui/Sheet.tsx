@@ -27,13 +27,15 @@ export function Sheet({ open, onClose, title, subtitle, children }: SheetProps) 
       <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-slate-200 bg-white shadow-2xl">
         <div className="flex items-start justify-between border-b border-slate-100 px-6 py-4">
           <div className="min-w-0 pr-4">
-            <h2 className="truncate text-base font-semibold text-slate-900">{title}</h2>
+            <h2 className="break-words text-base font-semibold leading-snug text-slate-900">
+              {title}
+            </h2>
             {subtitle && <p className="mt-0.5 truncate text-xs text-slate-500">{subtitle}</p>}
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            className="shrink-0 rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
           >
             <X className="h-4 w-4" />
           </button>

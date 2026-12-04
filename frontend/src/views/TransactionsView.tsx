@@ -870,10 +870,12 @@ function TransactionDrawer({
 
             <div>
               <label className="mb-1.5 block text-xs font-medium text-slate-700">Libellé</label>
-              <Input
+              <textarea
+                rows={2}
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
                 placeholder="Libellé de l'opération…"
+                className="w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 shadow-2xs transition-colors placeholder:text-slate-400 focus:border-blue-600 focus:outline-none focus:ring-2 focus:ring-blue-600/15"
               />
             </div>
 
